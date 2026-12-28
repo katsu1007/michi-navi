@@ -1,0 +1,17 @@
+name: 地図データを数える
+on:
+  workflow_dispatch:
+  push:
+    paths: [tools/osm-stat.py, .github/workflows/osm.yml]
+jobs:
+  stat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -q osmium-tool >/dev/null && pip install -q osmium
+      - run: |
+          curl -sSLf -o c.pbf https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf && ls -la c.pbf
+          osmium extract -b 136.66,34.55,137.84,35.43 c.pbf -o a.pbf && ls -la a.pbf
+          osmium fileinfo -e -g data.timestamp.last a.pbf
+          python tools/osm-stat.py a.pbf
