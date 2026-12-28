@@ -18,7 +18,7 @@ jobs:
   # Mac の時間は無料の分が限られる。コミットの文に [画面] で画面を撮る、[IPA] で配るファイルを作る（かつが「作って」と言った時だけ）
   app:
     needs: test
-    if: contains(github.event.head_commit.message, '[画面]')
+    if: contains(github.event.head_commit.message, '[画面')
     runs-on: macos-15
     timeout-minutes: 15
     env: { GH_TOKEN: "${{ github.token }}" }
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && xcodegen generate
       - name: 組み立てて画面を撮る
-        run: sh tools/shots.sh
+        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || '' }}
       - name: 画面を置く
         if: always()
         run: |

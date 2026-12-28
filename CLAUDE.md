@@ -13,7 +13,7 @@
 - Apple のルートは「案内の文は、その区間の**終わり**で曲がる」形で来る。着く直前に歩きの区間が混ざる（`tools/probe.swift` で確かめた）
 - 番号は2つ（`tools/make-numbers.py`）。`chiban.bin`＝法務省の地図の「33-5」の形（愛知県で約65万件。位置が入っている土地だけ：岡崎7.5%・稲沢4%・春日井24%など。大矢町は0）。無い所は `banchi.bin`＝国交省の街区ごとの点（枝番無し）。元のデータに位置が間違っている町があるので、町の場所ごとずれている時だけ外す。出典の表示が要る（設定画面）
 - 住居表示の街区の番号と信号は、Apple の地図に元から出る
-- 裏での案内：LiveContainer の Info.plist に location と audio がある（2026-12 に確かめた）ので、案内中だけ `allowsBackgroundLocationUpdates` を入れる。実機ではまだ確かめていない
+- 裏での案内：LiveContainer の Info.plist に location と audio がある（2026-12 に確かめた）ので、案内中だけ `allowsBackgroundLocationUpdates` を入れる。GitHub の Mac の画面では、別のアプリに切り替えても声が続いた。実機ではまだ確かめていない
 - LiveContainer は `NSLocationDefaultAccuracyReduced` が入っていて「だいたいの場所」になりやすい → 画面で知らせる
 - Yahoo!マップの開き方：`https://map.yahoo.co.jp/place?lat=&lon=&zoom=19`（公式のURL仕様）
 - 天気は Open-Meteo（無料は商用でない時だけ）
@@ -22,6 +22,6 @@
 - 検索の履歴を残す／場所を選んだら、合っているか確かめてから「出発」／設定のボタン／「ペリカン」（Pelican: Automotive assistant）の**メニューの並べ方**を参考に（下に丸いメニュー、メーターと地図の切り替え。丸写しはしない）
 
 ## 作り方
-- main に push すると GitHub Actions が計算のテスト。コミットの文に `[画面]` で画面を撮って release `shots` へ、`[IPA]` で release `ipa-latest` へ。**IPA は、かつが「作って」と言うまで作らない**
+- main に push すると GitHub Actions が計算のテスト。コミットの文に `[画面]` で画面を撮って release `shots` へ（`[画面:確認]` は行き先を確かめる画面だけ）、`[IPA]` で release `ipa-latest` へ。**IPA は、かつが「作って」と言うまで作らない**
 - 非公開なので Mac の時間に限りがある。`[画面]` は見た目を変えた時だけ
 - 出す前に `project.yml` の `CURRENT_PROJECT_VERSION` を上げる

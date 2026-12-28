@@ -12,10 +12,16 @@ mkdir -p shots
 # 関数の前に付けた値は sh だと後まで残るので、毎回消す
 run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP; unset SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER; }
 shot() { xcrun simctl io $ID screenshot shots/$1.png; }
+# 引数に place と付けると、行き先を確かめる画面だけ撮る（岡崎の「1-5」の土地）
+if [ "$1" = place ]; then
+  export SIMCTL_CHILD_DEMO_TO=34.98361,137.16945; run
+  for i in 1 2 3; do sleep 3; shot $i-place; done
+  exit 0
+fi
 run; sleep 14; shot 1-home
 export SIMCTL_CHILD_DEMO_AT=34.9835,137.1695,280 ; run; sleep 13; shot 2-chiban
 export SIMCTL_CHILD_DEMO_SET=1 ; run; sleep 5; shot 3-settings
-export SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1 ; run; sleep 10; shot 4-place; sleep 7; shot 5-choose
+export SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1 ; run; sleep 6; shot 4-place; sleep 11; shot 5-choose
 sleep 6
 xcrun simctl location $ID start --speed=14 --interval=1 35.25088,136.81300 35.25090,136.81343 35.24964,136.81338 35.24970,136.82158 35.25117,136.82627 35.24869,136.82762
 sleep 14; shot 6-guide
