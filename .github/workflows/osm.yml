@@ -25,6 +25,7 @@ jobs:
           osmium merge chubu-cut.osm.pbf kansai-cut.osm.pbf -o tokai.osm.pbf
           osmium fileinfo -e tokai.osm.pbf | grep -i "multiple versions" | tee v.txt
           grep -qi ": no" v.txt
+          gh release upload osm tokai.osm.pbf --clobber
       - run: |
           set -e
           python tools/make-roads.py tokai.osm.pbf roads.bin & a=$!

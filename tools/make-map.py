@@ -177,9 +177,9 @@ def main():
                 for s, v in ((1, 1), (-1, -1)):
                     for i in tree.query(shapely.Point(mx + nx * s, my + ny * s), predicate='within'): vote[i] += v
         sea = [f for i, f in enumerate(faces) if vote[i] > 0]
-        for name, x, y, want in [('名古屋駅', 136.8815, 35.1709, 0), ('稲沢', 136.813, 35.251, 0), ('桑名駅', 136.684, 35.066, 0), ('岡崎', 137.171, 34.918, 0), ('豊橋駅', 137.383, 34.763, 0),
+        for spot, px, py, want in [('名古屋駅', 136.8815, 35.1709, 0), ('稲沢', 136.813, 35.251, 0), ('桑名駅', 136.684, 35.066, 0), ('岡崎', 137.171, 34.918, 0), ('豊橋駅', 137.383, 34.763, 0),
                                  ('伊勢湾', 136.75, 34.85, 1), ('三河湾', 137.1, 34.75, 1)]:
-            assert any(f.contains(shapely.Point(x, y)) for f in sea) == bool(want), f'{name} の海と陸が逆'
+            assert any(f.contains(shapely.Point(px, py)) for f in sea) == bool(want), f'{spot} の海と陸が逆'
         for i, f in enumerate(faces):
             if vote[i] > 0: fill(list(f.exterior.coords), [list(q.coords) for q in f.interiors], 1); print('海', round(f.area * 10100, 1), 'km2')
 main()
