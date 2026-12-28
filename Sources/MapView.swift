@@ -149,7 +149,12 @@ struct MapView: UIViewRepresentable {
             let o = OfflineOverlay(d, r, dark: dark)
             ownMap = o
             // Apple の字も隠す。道の線は、その上に引き直す
+            #if DEBUG
+            let v = ProcessInfo.processInfo.environment["DEMO_TILE"] ?? ""
+            if v.contains("a") { m.addOverlay(o, level: .aboveLabels) } else if v.contains("r") { m.addOverlay(o, level: .aboveRoads) } else { m.insertOverlay(o, at: 0, level: .aboveLabels) }
+            #else
             m.insertOverlay(o, at: 0, level: .aboveLabels)
+            #endif
             lineKey = ""
             style = ""
             namesSync(m)

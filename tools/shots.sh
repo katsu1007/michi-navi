@@ -10,7 +10,7 @@ xcrun simctl privacy $ID grant location $B
 xcrun simctl location $ID set 35.2510,136.8130
 mkdir -p shots
 # 関数の前に付けた値は sh だと後まで残るので、毎回消す
-run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP; unset SIMCTL_CHILD_DEMO_SEARCH SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN; }
+run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP; unset SIMCTL_CHILD_DEMO_SEARCH SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN SIMCTL_CHILD_DEMO_TILE; }
 shot() { xcrun simctl io $ID screenshot shots/$1.png; }
 # 引数に place と付けると、保存した場所と、行き先を確かめる画面だけ撮る
 if [ "$1" = place ]; then
@@ -32,6 +32,13 @@ own() {
   ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"
 }
 drive() { xcrun simctl location $ID start --speed=14 --interval=1 35.25088,136.81300 35.25090,136.81343 35.24964,136.81338 35.24970,136.82158 35.25117,136.82627 35.24869,136.82762; }
+if [ "$1" = tile ]; then
+  for v in i a c ac rc; do
+    export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_TILE=$v SIMCTL_CHILD_DEMO_AT=35.1712,136.8830,1500; run; sleep 12; shot t-$v
+    D=$(xcrun simctl get_app_container $ID $B data)/Documents; echo "記録 $v"; sed 's/^/記録 /' $D/tiles.txt | head -12 || true; cp $D/tile.png shots/z-$v.png || true; rm -f $D/tiles.txt $D/tile.png
+  done
+  xcrun simctl list runtimes | sed 's/^/記録 /'; exit 0
+fi
 if [ "$1" = own ]; then own; exit 0; fi
 run; sleep 14; shot 1-home
 export SIMCTL_CHILD_DEMO_AT=34.9835,137.1695,280 ; run; sleep 13; shot 2-chiban

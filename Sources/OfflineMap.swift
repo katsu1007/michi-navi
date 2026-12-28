@@ -26,6 +26,9 @@ final class OfflineOverlay: MKTileOverlay {
         painter = MapPainter(map: m, roads: r, c: dark ? .dark : .light)
         super.init(urlTemplate: nil)
         canReplaceMapContent = true
+        #if DEBUG
+        if (ProcessInfo.processInfo.environment["DEMO_TILE"] ?? "").contains("c") { canReplaceMapContent = false }
+        #endif
         tileSize = CGSize(width: 512, height: 512)
         minimumZ = 2
         maximumZ = 19
@@ -38,7 +41,13 @@ final class OfflineOverlay: MKTileOverlay {
         let key = "\(path.z)/\(path.x)/\(path.y)/\(path.contentScaleFactor)" as NSString
         if let d = cache.object(forKey: key) { result(d as Data, nil); return }
         work.addOperation { [self] in
+            #if DEBUG
+            let t = Date()
+            #endif
             let d = painter.tile(path, 512)
+            #if DEBUG
+            DispatchQueue.main.async { DebugLog.tile("\(key) \(d.count / 1000)KB \(Int(Date().timeIntervalSince(t) * 1000))ms", d) }
+            #endif
             cache.setObject(d as NSData, forKey: key)
             result(d, nil)
         }

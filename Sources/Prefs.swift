@@ -25,6 +25,12 @@ final class Prefs: ObservableObject {
 
 #if DEBUG
 enum DebugLog {
+    static func tile(_ s: String, _ d: Data) {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let u = dir.appendingPathComponent("tiles.txt")
+        try? (((try? String(contentsOf: u, encoding: .utf8)) ?? "") + s + "\n").write(to: u, atomically: true, encoding: .utf8)
+        try? d.write(to: dir.appendingPathComponent("tile.png"))
+    }
     static func add(_ s: String) {
         let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("said.txt")
         let st = UIApplication.shared.applicationState == .background ? "裏" : "表"
