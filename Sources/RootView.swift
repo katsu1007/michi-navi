@@ -491,7 +491,8 @@ private struct WeatherChip: View {
     }
     private func one(_ w: Weather, _ at: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: w.icon).symbolRenderingMode(.multicolor)
+            Image(systemName: w.icon).symbolRenderingMode(.hierarchical)
+                .foregroundStyle(w.icon.contains("sun") ? Color.orange : w.icon.contains("rain") ? Color.blue : Color.primary)
             Text("\(w.temp)°").font(.headline).monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
