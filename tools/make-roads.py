@@ -7,7 +7,7 @@
   "ROD1" u32×14: 点の数 出る線の数 道の数 形の点の数 マスの数 マスの中身の数 曲がれない数 字の数 字の大きさ オービスの数 予備×4
   点 16B: i32緯度 i32経度 u32出る線の始まり u32(名前<<1 | 信号)
   （点は数+1個。最後は終わりの印） 出る線 4B: 道<<1 | 逆向き（通れる向きだけ）
-  道 36B: u32始点 u32終点 u32形の始まり u16形の数 u8種類 u8旗 u32長さdm u32名前 u32番号 u8制限前 u8制限後 u16車線前 u16車線後 u16予備
+  道 36B: u32始点 u32終点 u32形の始まり u16形の数 u8種類 u8旗 u32長さdm u32名前 u32番号 u8制限前 u8制限後 u16車線前 u16車線後 u8車線の数前 u8車線の数後
      種類 0高速 1国道級 2主要 3県道級 4市道級 5細い道 6住宅 7敷地内 / 旗 1前へ通れる 2後へ通れる 4分岐路 8有料 16環状交差点 32トンネル 64橋
      車線は「left|through|through;right」のような字の番号（0＝無し）。前＝始点から終点
   形 4B: i16緯度 i16経度（ひとつ前との差。両端は入れない）
@@ -34,6 +34,7 @@ class H(osmium.SimpleHandler):
         if c is None or t.get('area') == 'yes': return
         acc = t.get('motorcar') or t.get('motor_vehicle') or t.get('vehicle') or t.get('access')
         if acc in NO and not (c == 7 and acc == 'private'): return
+        if c == 7 and t.get('service') in ('parking_aisle', 'driveway', 'drive-through', 'emergency_access'): return
         ns = [(n.ref, n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()]
         if len(ns) < 2: return
         one = t.get('oneway') or ('yes' if c == 0 or t.get('junction') in ('roundabout', 'circular') else 'no')
@@ -41,9 +42,13 @@ class H(osmium.SimpleHandler):
         f |= 4 * link | 8 * (t.get('toll') == 'yes') | 16 * (t.get('junction') in ('roundabout', 'circular')) | 32 * (t.get('tunnel') not in (None, 'no')) | 64 * (t.get('bridge') not in (None, 'no'))
         ms = t.get('maxspeed'); sf, sb = speed(t.get('maxspeed:forward') or ms), speed(t.get('maxspeed:backward') or ms)
         tl = t.get('turn:lanes') or ''
-        lf = t.get('turn:lanes:forward') or (tl if f & 3 == 1 else ''); lb = t.get('turn:lanes:backward') or (tl if f & 3 == 2 else '')
+        lf = t.get('turn:lanes:forward') or (tl if (f & 3) == 1 else ''); lb = t.get('turn:lanes:backward') or (tl if (f & 3) == 2 else '')
+        nl = speed(t.get('lanes')); nf, nb = speed(t.get('lanes:forward')), speed(t.get('lanes:backward'))
+        if (f & 3) == 1: nf = nf or nl
+        elif (f & 3) == 2: nb = nb or nl
+        elif nl and nl % 2 == 0: nf, nb = nf or nl // 2, nb or nl // 2
         use.update(n[0] for n in ns); use[ns[0][0]] += 1; use[ns[-1][0]] += 1
-        ways.append((w.id, ns, c, f, t.get('name') or '', (t.get('ref') or '').split(';')[0], sf, sb, lf, lb))
+        ways.append((w.id, ns, c, f, t.get('name') or '', (t.get('ref') or '').split(';')[0], sf, sb, lf, lb, min(nf, 9), min(nb, 9)))
     def relation(s, r):
         t = r.tags
         if t.get('type') == 'restriction' and t.get('restriction') and 'motorcar' not in (t.get('except') or ''):
@@ -66,7 +71,7 @@ def nd(n):
     return nid[n[0]]
 import math
 def dist(a, b): return math.hypot((a[1] - b[1]) * 111195, (a[2] - b[2]) * 111195 * math.cos(math.radians(a[1])))
-for wid, ns, c, f, name, ref, sf, sb, lf, lb in ways:
+for wid, ns, c, f, name, ref, sf, sb, lf, lb, nf, nb in ways:
     i = 0
     for j in range(1, len(ns)):
         big = max(abs(ns[j][1] - ns[j - 1][1]), abs(ns[j][2] - ns[j - 1][2])) > .03
@@ -78,7 +83,7 @@ for wid, ns, c, f, name, ref, sf, sb, lf, lb in ways:
         for x in seg[1:-1]:
             k = (q(x[1]), q(x[2])); shp.append((k[0] - p[0], k[1] - p[1])); p = k
         byway[wid].append(len(edges))
-        edges.append((a, b, so, len(seg) - 2, c, f, round(L * 10), st(name), st(ref), sf, sb, sid[lf], sid[lb]))
+        edges.append((a, b, so, len(seg) - 2, c, f, round(L * 10), st(name), st(ref), sf, sb, sid[lf], sid[lb], nf, nb))
 adj = [[] for _ in nodes]; inc = [[] for _ in nodes]
 for i, e in enumerate(edges):
     if e[5] & 1: adj[e[0]].append(i << 1); inc[e[1]].append(i << 1)
@@ -110,7 +115,7 @@ adjflat = []
 for i, n in enumerate(nodes): B.append(struct.pack('<iiII', n[0], n[1], len(adjflat), n[2])); adjflat += adj[i]
 B.append(struct.pack('<iiII', 0, 0, len(adjflat), 0))
 B.append(struct.pack(f'<{len(adjflat)}I', *adjflat))
-B += [struct.pack('<IIIHBBIIIBBHHH', *e, 0) for e in edges]
+B += [struct.pack('<IIIHBBIIIBBHHBB', *e) for e in edges]
 B += [struct.pack('<hh', *s) for s in shp]
 cc = []; 
 for k in sorted(cells): B.append(struct.pack('<iiII', *k, len(cc), len(cells[k]))); cc += cells[k]
@@ -122,4 +127,4 @@ B += [struct.pack('<iihH', q(a), q(o), d, s) for a, o, d, s in cams]
 data = b'ROD1' + struct.pack('<14I', len(nodes), len(adjflat), len(edges), len(shp), len(cells), len(cc), len(ban), len(strs), len(blob), len(cams), 0, 0, 0, 0) + b''.join(B)
 open(out, 'wb').write(data)
 print('点', len(nodes), '道', len(edges), '形', len(shp), '曲がれない', len(ban), '字', len(strs), 'オービス', len(cams), 'MB', round(len(data) / 1e6, 1))
-print('車線つき', sum(1 for e in edges if e[11] or e[12]), '速度つき', sum(1 for e in edges if e[9] or e[10]))
+print('車線つき', sum(1 for e in edges if e[11] or e[12]), '車線の数つき', sum(1 for e in edges if e[13] or e[14]), '速度つき', sum(1 for e in edges if e[9] or e[10]))

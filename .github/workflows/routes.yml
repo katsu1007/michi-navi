@@ -13,6 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          swiftc tools/routes.swift -o r && ./r
+          swiftc tools/routes.swift -o r && ./r -AppleLanguages "(ja)" -AppleLocale ja_JP
           gh release delete routes -y --cleanup-tag || true
           gh release create routes routes.json --prerelease --title "ルートの例" --notes "駅から駅。確かめる用"

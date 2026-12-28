@@ -4,3 +4,5 @@ Sources/Info.plist
 build/
 Payload/
 *.ipa
+Resources/roads.bin
+Resources/map.bin

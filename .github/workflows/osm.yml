@@ -1,21 +1,29 @@
 name: 地図データをもらう
-# OpenStreetMap の中部地方から愛知のまわりを切り出して、release「osm」に置く（新しくしたい時に手で動かす）
+# OpenStreetMap の中部地方から愛知のまわりを切り出して、スマホ用にまとめ、release「osm」に置く（新しくしたい時に手で動かす）
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/osm.yml]
+    paths: [.github/workflows/osm.yml, tools/make-roads.py, tools/make-map.py]
 permissions:
   contents: write
+concurrency: { group: osm, cancel-in-progress: true }
 jobs:
   get:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
     steps:
-      - run: sudo apt-get install -y -q osmium-tool >/dev/null
-      - run: |
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -q osmium-tool >/dev/null && pip install -q osmium
+      - name: 切り出した物が無い時と、手で動かした時だけ、もらい直す
+        run: |
+          if [ "${{ github.event_name }}" = push ] && gh release download osm -p aichi.osm.pbf; then exit 0; fi
           curl -sSLf -o c.pbf https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf
           osmium extract -b 136.66,34.55,137.84,35.43 c.pbf -o aichi.osm.pbf
+      - run: |
+          python tools/make-roads.py aichi.osm.pbf roads.bin & a=$!
+          if [ -f tools/make-map.py ]; then python tools/make-map.py aichi.osm.pbf map.bin; fi
+          wait $a; gzip -9 *.bin; ls -la
           T=$(osmium fileinfo -e -g data.timestamp.last aichi.osm.pbf)
           gh release delete osm -y --cleanup-tag || true
-          gh release create osm aichi.osm.pbf --prerelease --title "OpenStreetMap 愛知のまわり $T" --notes "© OpenStreetMap contributors（ODbL）"
+          gh release create osm aichi.osm.pbf *.bin.gz --prerelease --title "OpenStreetMap 愛知のまわり $T" --notes "© OpenStreetMap contributors（ODbL）"
