@@ -21,6 +21,8 @@ struct RootView: View {
     @EnvironmentObject var nav: NavModel
     @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var search: SearchModel
+    @EnvironmentObject var saved: SavedModel
+    @State private var keeping = false
     @State private var searching = false
     @State private var setting = false
     @State private var history = false
@@ -30,7 +32,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            MapView(nav: nav, search: search, prefs: prefs, insets: UIEdgeInsets(top: topH, left: 8, bottom: bottomH, right: 8))
+            MapView(nav: nav, search: search, prefs: prefs, saved: saved, insets: UIEdgeInsets(top: topH, left: 8, bottom: bottomH, right: 8))
                 .ignoresSafeArea()
             if meter, nav.phase == .browse || nav.phase == .guide { MeterView() }
             VStack(spacing: 8) {
@@ -61,7 +63,7 @@ struct RootView: View {
                     case .guide: GuideBar()
                     }
                     if nav.phase == .browse || nav.phase == .guide {
-                        MenuBar(meter: $meter, history: { history = true }, setting: { setting = true })
+                        MenuBar(meter: $meter, keep: { keeping = true }, history: { history = true }, setting: { setting = true })
                     }
                 }
                 .background(HeightReader(value: $bottomH))
@@ -71,6 +73,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $searching) { SearchSheet() }
         .sheet(isPresented: $setting) { SettingsSheet() }
+        .sheet(isPresented: $keeping) { SavedSheet() }
         .sheet(isPresented: $history) { HistorySheet { searching = true } }
         .onChange(of: nav.phase) { _, p in if p == .place { meter = false } }
         .preferredColorScheme(prefs.scheme)
@@ -90,6 +93,18 @@ struct RootView: View {
             searching = true
         }
         if e["DEMO_SET"] != nil { setting = true }
+        if e["DEMO_SAVED"] != nil {
+            // 公開の場所だけ。試し用
+            saved.save(Place(name: "稲沢駅", address: "愛知県稲沢市駅前", lat: 35.2514, lon: 136.8222), .home)
+            saved.save(Place(name: "名古屋駅", address: "愛知県名古屋市中村区", lat: 35.1709, lon: 136.8815), .work)
+            saved.save(Place(name: "名古屋城", address: "愛知県名古屋市中区", lat: 35.1850, lon: 136.8997), .want)
+            saved.save(Place(name: "小正中央公園", address: "愛知県稲沢市", lat: 35.2487, lon: 136.8121), .favorite)
+            try? await Task.sleep(for: .seconds(9))
+            keeping = true
+            try? await Task.sleep(for: .seconds(6))
+            keeping = false
+            nav.show(saved.of(.home)[0].place)
+        }
         if e["DEMO_METER"] != nil { meter = true }
         if e["DEMO_HIST"] != nil { search.text = "コメダ"; _ = await search.submit(); search.clear(); history = true }
         if let t = e["DEMO_TO"]?.split(separator: ",").compactMap({ Double($0) }), t.count == 2 {
@@ -130,11 +145,13 @@ private struct Notice: View {
 
 private struct MenuBar: View {
     @Binding var meter: Bool
+    var keep: () -> Void
     var history: () -> Void
     var setting: () -> Void
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 0) {
+                item("star.fill", "保存", false, keep)
                 item("clock.arrow.circlepath", "履歴", false, history)
                 item("gearshape.fill", "設定", false, setting)
             }
@@ -143,6 +160,7 @@ private struct MenuBar: View {
                 item("speedometer", "メーター", meter) { meter = true }
                 item("map.fill", "地図", !meter) { meter = false }
             }
+            .frame(width: 142)
             .padding(4).background(.regularMaterial, in: Capsule())
         }
     }
@@ -366,9 +384,21 @@ private struct BrowseBar: View {
 }
 
 private struct CategoryRow: View {
+    @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var saved: SavedModel
     @EnvironmentObject var search: SearchModel
     var body: some View {
         HStack(spacing: 8) {
+            // 家と職場はすぐ選べるように先頭へ（押しても確かめる画面が出るだけ）
+            ForEach(saved.of(.home) + saved.of(.work)) { s in
+                Button { nav.show(s.place) } label: {
+                    Label { Text(s.kind.name) } icon: { Image(systemName: s.kind.icon).foregroundStyle(s.kind.color) }
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14).frame(height: 44)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                .tint(.primary)
+            }
             ForEach(QuickCategory.all) { q in
                 Button { Task { await search.near(q) } } label: {
                     Label(q.id, systemImage: q.icon).font(.subheadline.weight(.semibold))
@@ -531,10 +561,14 @@ private struct PlacePanel: View {
                 Button { nav.start() } label: { Text("出発").font(.title3.bold()).frame(maxWidth: .infinity).frame(height: 44) }
                     .buttonStyle(.borderedProminent).disabled(nav.route == nil)
             }
+            HStack {
             Button {
                 // 開き方は Yahoo! が公開している決まり（map.yahoo.co.jp/blog/archives/20220218_map_urlspec.html）
                 if let t = nav.target, let u = URL(string: String(format: "https://map.yahoo.co.jp/place?lat=%.6f&lon=%.6f&zoom=19", t.lat, t.lon)) { openURL(u) }
             } label: { Label("Yahoo!マップで開く", systemImage: "arrow.up.right.square").frame(height: 36) }
+                Spacer()
+                if let t = nav.target { SaveButton(place: t) }
+            }
         }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))

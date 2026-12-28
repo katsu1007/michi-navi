@@ -34,12 +34,19 @@ final class BanchiView: MKAnnotationView {
         accessibilityLabel = "番地 \(s)"
     }
 }
+final class SavedAnnotation: NSObject, MKAnnotation {
+    let saved: SavedPlace
+    var coordinate: CLLocationCoordinate2D { saved.place.coordinate }
+    var title: String? { saved.place.name }
+    init(_ s: SavedPlace) { saved = s }
+}
 final class RouteLine: MKPolyline { var main = true; var casing = false }
 
 struct MapView: UIViewRepresentable {
     @ObservedObject var nav: NavModel
     @ObservedObject var search: SearchModel
     @ObservedObject var prefs: Prefs
+    @ObservedObject var saved: SavedModel
     var insets: UIEdgeInsets
 
     func makeCoordinator() -> Coordinator { Coordinator(nav) }
@@ -94,6 +101,7 @@ struct MapView: UIViewRepresentable {
 
         func sync(_ m: MKMapView, _ results: [Place], _ insets: UIEdgeInsets) {
             lookSync(m)
+            savedSync(m)
             pinsSync(m, results, insets)
             linesSync(m, insets)
             puckSync(m)
@@ -115,6 +123,16 @@ struct MapView: UIViewRepresentable {
                 icon = p.icon
                 m.view(for: puck)?.image = PuckArt.image(icon)
             }
+        }
+
+        private var savedPins: [SavedAnnotation] = []
+        private func savedSync(_ m: MKMapView) {
+            // 行き先を見ている間は、その場所の印と重ならないようにする
+            let want = nav.saved.list.filter { s in nav.target.map { nav.saved.find($0)?.id != s.id } ?? true }
+            guard want != savedPins.map(\.saved) else { return }
+            m.removeAnnotations(savedPins)
+            savedPins = want.map(SavedAnnotation.init)
+            m.addAnnotations(savedPins)
         }
 
         private var numbersOn = false
@@ -275,6 +293,11 @@ struct MapView: UIViewRepresentable {
         }
 
         func mapView(_ m: MKMapView, didSelect v: MKAnnotationView) {
+            if nav.phase == .browse, let s = v.annotation as? SavedAnnotation {
+                m.deselectAnnotation(s, animated: false)
+                Task { @MainActor in self.nav.show(s.saved.place) }
+                return
+            }
             guard nav.phase == .browse, let a = v.annotation, let p = places[ObjectIdentifier(a)] else { return }
             Task { @MainActor in self.nav.show(p) }
         }
@@ -287,6 +310,13 @@ struct MapView: UIViewRepresentable {
                 v.zPriority = .max
                 v.isEnabled = false
                 v.accessibilityLabel = "現在地"
+                return v
+            }
+            if let s = a as? SavedAnnotation {
+                let v = MKMarkerAnnotationView(annotation: a, reuseIdentifier: "saved")
+                v.markerTintColor = UIColor(s.saved.kind.color)
+                v.glyphImage = UIImage(systemName: s.saved.kind.icon)
+                v.displayPriority = .defaultHigh
                 return v
             }
             if let b = a as? BanchiAnnotation {

@@ -56,6 +56,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     let prefs: Prefs
     let search = SearchModel()
+    let saved = SavedModel()
     private let voice: Voice
     private let manager = CLLocationManager()
     private var last: CLLocation?
