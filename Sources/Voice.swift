@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 
 /// 声の案内。iPhone の声をそのまま鳴らすと音楽に負けるので、いったん音にして、大きくしてから鳴らす。
 @MainActor
@@ -67,10 +67,14 @@ final class Voice: NSObject {
                 if x.isEmpty { self.play(s, t) } else { self.samples += x; self.rate = r }
             }
         }
-        // 終わりの知らせが来ない時や、音にできない時も、黙ったままにしない
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        watch(s, t, 0, 3)
+    }
+
+    /// 終わりの知らせが来ない時や、音にできない時も、黙ったままにしない。まだ届いている途中なら待つ（文が途中で切れるので）
+    private func watch(_ s: String, _ t: Int, _ had: Int, _ wait: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, self.turn == t, self.player == nil, !self.direct else { return }
-            self.play(s, t)
+            if self.samples.count > had { self.watch(s, t, self.samples.count, 0.7) } else { self.play(s, t) }
         }
     }
 
@@ -82,7 +86,7 @@ final class Voice: NSObject {
         if !samples.isEmpty {
             let loud = Loud.up(samples, rate: rate, boost: Float(prefs.voiceBoost))
             #if DEBUG
-            DebugLog.add(String(format: "音 %.1f秒 %.3f→%.3f", Double(samples.count) / rate, Loud.rms(samples), Loud.rms(loud)))
+            DebugLog.add(String(format: "音 \(s.prefix(8)) %.1f秒 %.3f→%.3f", Double(samples.count) / rate, Loud.rms(samples), Loud.rms(loud)))
             #endif
             if let p = try? AVAudioPlayer(data: Loud.wav(loud, rate: rate)) {
                 p.delegate = self
@@ -98,6 +102,9 @@ final class Voice: NSObject {
                 player = nil
             }
         }
+        #if DEBUG
+        DebugLog.add("音にできず、そのまま話す：\(s)")
+        #endif
         direct = true
         synth.stopSpeaking(at: .immediate)
         synth.speak(utterance(s))

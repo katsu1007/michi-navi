@@ -8,7 +8,13 @@ final class Taps: XCTestCase {
         a.name = n; a.lifetime = .keepAlways; add(a)
     }
     private func tap(_ e: XCUIElement, _ what: String) {
-        XCTAssertTrue(e.waitForExistence(timeout: 60), "\(what)が無い")
+        // 画面がせり上がっている途中は、見えていても押せない
+        let end = Date().addingTimeInterval(90)
+        while !(e.exists && e.isHittable), Date() < end { usleep(500_000) }
+        if !(e.exists && e.isHittable) { shot("x-shippai") }
+        XCTAssertTrue(e.exists, "\(what)が無い")
+        XCTAssertTrue(e.isHittable, "\(what)が押せない")
+        usleep(1_500_000)
         e.tap()
     }
     private func type(_ new: String) {
@@ -31,7 +37,7 @@ final class Taps: XCTestCase {
         tap(app.buttons["名古屋城の名前を変える・消す"], "「…」のボタン")
         XCTAssertTrue(app.buttons["名前を変える"].waitForExistence(timeout: 30))
         shot("n1-menu")
-        app.buttons["名前を変える"].tap()
+        tap(app.buttons["名前を変える"], "「名前を変える」")
         type("Oshiro")
         XCTAssertTrue(app.buttons["Oshiroの名前を変える・消す"].waitForExistence(timeout: 30), "一覧の名前が変わっていない")
         shot("n3-list")

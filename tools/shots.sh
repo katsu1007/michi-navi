@@ -49,15 +49,15 @@ taps() {
   python3 -c "import json,shutil
 for t in json.load(open('att/manifest.json')):
   for a in t['attachments']:
-    n=a['suggestedHumanReadableName']; n.endswith('.png') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0]+'.png')" || true
-  xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | head -40
+    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('n1','n2','n3','n4','x-') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
+  xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | grep -E "failureText|result|passedTests"
   [ -z "$BAD" ] && echo "記録 押す試験は合格" || echo "記録 押す試験は不合格"
 }
 # 北を上にして南へ走る時も、車が見える所にいるか。声の音の大きさの記録も取る
 north() {
   X="-northUp YES"
   export SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; sleep 22
-  SP=5; drive; SP=14; sleep 8; shot k1-kita; sleep 6; shot k2-kita; sleep 12; shot k3-kita
+  xcrun simctl location $ID start --speed=5 --interval=1 35.2600,136.81343 35.2480,136.81343; sleep 8; shot k1-kita; sleep 6; shot k2-kita; sleep 30; shot k3-kita
   X=""; cp "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" shots/said.txt || echo "声の記録なし"
   xcrun simctl location $ID set 35.2510,136.8130
   ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"
