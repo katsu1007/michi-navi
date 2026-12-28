@@ -1,0 +1,142 @@
+import MapKit
+
+struct Place: Identifiable, Codable, Equatable {
+    var id: String { "\(name)|\(lat)|\(lon)" }
+    var name: String
+    var address: String
+    var lat: Double
+    var lon: Double
+    var coordinate: CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
+
+    init(name: String, address: String, lat: Double, lon: Double) {
+        self.name = name; self.address = address; self.lat = lat; self.lon = lon
+    }
+    init(_ m: MKMapItem) {
+        let p = m.placemark
+        let parts = [p.administrativeArea, p.locality, p.subLocality, p.thoroughfare, p.subThoroughfare].compactMap { $0 }
+        // 同じ言葉が続く時（町の名前が2回来る事がある）は1つにする
+        var a = ""
+        for s in parts where !a.hasSuffix(s) { a += s }
+        name = m.name ?? (a.isEmpty ? "選んだ場所" : a)
+        address = a
+        lat = p.coordinate.latitude
+        lon = p.coordinate.longitude
+    }
+}
+
+struct QuickCategory: Identifiable {
+    let id: String
+    let icon: String
+    let kinds: [MKPointOfInterestCategory]
+    static let all: [QuickCategory] = [
+        .init(id: "ガソリン", icon: "fuelpump.fill", kinds: [.gasStation]),
+        .init(id: "充電", icon: "ev.charger.fill", kinds: [.evCharger]),
+        .init(id: "コーヒー", icon: "cup.and.saucer.fill", kinds: [.cafe, .bakery]),
+        .init(id: "ごはん", icon: "fork.knife", kinds: [.restaurant]),
+        .init(id: "お店", icon: "cart.fill", kinds: [.foodMarket, .store]),
+        .init(id: "駐車場", icon: "parkingsign", kinds: [.parking]),
+    ]
+}
+
+/// 打つたびに候補を出す（Apple の検索）
+@MainActor
+final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDelegate {
+    @Published var text = "" {
+        didSet { if text != oldValue { changed() } }
+    }
+    @Published private(set) var hints: [MKLocalSearchCompletion] = []
+    @Published private(set) var results: [Place] = []
+    @Published private(set) var busy = false
+    @Published private(set) var message: String?
+    @Published private(set) var recent: [Place] = []
+
+    var center: CLLocationCoordinate2D? {
+        didSet {
+            guard let c = center else { return }
+            // 少し動いただけで作り直さない
+            if let o = lastCenter, GeoPoint(o).distance(to: GeoPoint(c)) < 2000 { return }
+            lastCenter = c
+            completer.region = MKCoordinateRegion(center: c, latitudinalMeters: 60_000, longitudinalMeters: 60_000)
+        }
+    }
+    private var lastCenter: CLLocationCoordinate2D?
+    private let completer = MKLocalSearchCompleter()
+    private var ticket = 0
+
+    override init() {
+        super.init()
+        completer.delegate = self
+        completer.resultTypes = [.address, .pointOfInterest, .query]
+        if let d = UserDefaults.standard.data(forKey: "recent"), let r = try? JSONDecoder().decode([Place].self, from: d) { recent = r }
+    }
+
+    private func changed() {
+        ticket += 1
+        busy = false
+        results = []
+        message = nil
+        let q = text.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty { completer.cancel(); hints = [] } else { completer.queryFragment = q }
+    }
+
+    func clear() { text = ""; results = []; message = nil }
+
+    nonisolated func completerDidUpdateResults(_ c: MKLocalSearchCompleter) {
+        let r = c.results
+        Task { @MainActor in if !self.text.isEmpty { self.hints = r } }
+    }
+    nonisolated func completer(_ c: MKLocalSearchCompleter, didFailWithError error: Error) {
+        Task { @MainActor in if !self.text.isEmpty, self.hints.isEmpty { self.message = "候補を出せませんでした。通信を確かめてください。" } }
+    }
+
+    /// 1つに決まればその場所を返す。いくつもある時は results に並べる
+    func pick(_ h: MKLocalSearchCompletion) async -> Place? {
+        await run(MKLocalSearch(request: MKLocalSearch.Request(completion: h)), direct: true)
+    }
+    func submit() async -> Place? {
+        let r = MKLocalSearch.Request()
+        r.naturalLanguageQuery = text
+        if let c = center { r.region = MKCoordinateRegion(center: c, latitudinalMeters: 60_000, longitudinalMeters: 60_000) }
+        return await run(MKLocalSearch(request: r), direct: false)
+    }
+    func near(_ q: QuickCategory) async {
+        guard let c = center else { message = "現在地が分かるまでお待ちください。"; return }
+        let r = MKLocalPointsOfInterestRequest(center: c, radius: 8000)
+        r.pointOfInterestFilter = MKPointOfInterestFilter(including: q.kinds)
+        _ = await run(MKLocalSearch(request: r), direct: false)
+    }
+
+    private func run(_ s: MKLocalSearch, direct: Bool) async -> Place? {
+        ticket += 1
+        let mine = ticket
+        busy = true
+        message = nil
+        do {
+            let res = try await s.start()
+            guard mine == ticket else { return nil }
+            busy = false
+            var list = res.mapItems.map(Place.init)
+            if direct, list.count == 1 { return list[0] }
+            if let c = center {
+                let g = GeoPoint(c)
+                list.sort { g.distance(to: GeoPoint($0.coordinate)) < g.distance(to: GeoPoint($1.coordinate)) }
+            }
+            results = list
+            if list.isEmpty { message = "見つかりませんでした。" }
+        } catch {
+            guard mine == ticket else { return nil }
+            busy = false
+            message = "見つかりませんでした。言葉を変えるか、通信を確かめてください。"
+        }
+        return nil
+    }
+
+    func remember(_ p: Place) {
+        recent.removeAll { $0.id == p.id }
+        recent.insert(p, at: 0)
+        recent = Array(recent.prefix(20))
+        save()
+    }
+    func forget(_ p: Place) { recent.removeAll { $0.id == p.id }; save() }
+    private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(recent), forKey: "recent") }
+}
