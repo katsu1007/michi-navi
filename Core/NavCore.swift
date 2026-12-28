@@ -139,6 +139,8 @@ enum NavText {
 
 /// 走りながら、次の案内・声・道を外れた・着いた を決める
 final class GuidanceTracker {
+    /// 曲がる前に寄っておく側（道のデータが読めてから入る）
+    var sides: [RoadGuide.Side] = []
     struct Update {
         var along: Double
         var offset: Double
@@ -227,6 +229,9 @@ final class GuidanceTracker {
         stages[i] = mark
         // 曲がってすぐ次の角が近い時は、中途半端な所で言わず次の段まで待つ
         guard d > mark * 0.6 else { return nil }
-        return "\(NavText.spoken(d))先、\(NavText.phrase(m))。"
+        var s = "\(NavText.spoken(d))先、\(NavText.phrase(m))。"
+        // 「右車線を走行して」の案内には、もう入っている
+        if mark == 300 || mark == 1000, m.kind != .keepLeft, m.kind != .keepRight, let side = sides.first(where: { $0.at == m.along }) { s += "\(side.left ? "左" : "右")側の車線を走ってください。" }
+        return s
     }
 }

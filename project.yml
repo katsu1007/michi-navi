@@ -13,6 +13,10 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/banchi.bin
         buildPhase: resources
+      - path: Resources/roads.bin
+        buildPhase: resources
+      - path: Resources/map.bin
+        buildPhase: resources
       - path: Resources/chiban.bin
         buildPhase: resources
     info:

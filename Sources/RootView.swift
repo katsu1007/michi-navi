@@ -43,6 +43,8 @@ struct RootView: View {
                     } else if nav.rough {
                         Notice("だいたいの場所しか届いていません。設定アプリで、このアプリ（LiveContainer で使う時は LiveContainer）の「位置情報」を開き、「正確な位置情報」をオンにしてください。")
                     }
+                    if !nav.online { Notice("電波がありません。スマホの中の地図で案内します。") }
+                    if let d = nav.cameraAhead { Notice("オービスの情報があります　\(NavText.shown(d))") }
                     if let n = nav.notice, nav.phase == .browse || nav.phase == .guide {
                         Notice(n)
                     }
@@ -92,6 +94,7 @@ struct RootView: View {
             search.text = q
             searching = true
         }
+        if e["DEMO_OWN"] != nil { nav.demoOffline() }
         if e["DEMO_SET"] != nil { setting = true }
         if e["DEMO_SAVED"] != nil {
             // 公開の場所だけ。試し用
@@ -197,6 +200,7 @@ private struct MeterView: View {
                 }
             }
             .frame(width: 270, height: 270)
+            .overlay(alignment: .bottom) { if nav.limit > 0 { LimitSign(limit: nav.limit) } }
             .accessibilityElement(children: .combine)
         }
     }
@@ -266,6 +270,15 @@ private struct GuideCard: View {
                     Spacer(minLength: 0)
                 }
                 .padding(14)
+                if let l = nav.lanes { LaneRow(lanes: l, kind: l.kind) }
+                if let left = nav.side {
+                    HStack(spacing: 8) {
+                        Image(systemName: left ? "arrow.left.to.line" : "arrow.right.to.line")
+                        Text(left ? "左側の車線へ" : "右側の車線へ")
+                        Spacer(minLength: 0)
+                    }
+                    .font(.headline).padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.22))
+                }
                 if let a = g.after, a.along - g.next.along < 400 {
                     HStack(spacing: 8) {
                         Text("その先")
@@ -322,13 +335,16 @@ private struct SpeedView: View {
     @EnvironmentObject var nav: NavModel
     @EnvironmentObject var prefs: Prefs
     var body: some View {
-        VStack(spacing: -2) {
-            Text("\(nav.speedKmh)").font(.title.bold()).monospacedDigit()
-            Text("km/h").font(.caption2).foregroundStyle(.secondary)
+        VStack(spacing: 6) {
+            if nav.limit > 0 { LimitSign(limit: nav.limit) }
+            VStack(spacing: -2) {
+                Text("\(nav.speedKmh)").font(.title.bold()).monospacedDigit()
+                Text("km/h").font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(width: 66, height: 66)
+            .background(.regularMaterial, in: Circle())
+            .accessibilityElement(children: .combine)
         }
-        .frame(width: 66, height: 66)
-        .background(.regularMaterial, in: Circle())
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -549,7 +565,7 @@ private struct PlacePanel: View {
             if nav.loading {
                 HStack { ProgressView(); Text("ルートを調べています") }
             } else if let r = nav.route {
-                Text("約\(minutes(r.time))・\(NavText.shown(r.distance))\(r.tolls ? "・有料道路あり" : "")").font(.headline).monospacedDigit()
+                Text("約\(minutes(r.time))・\(NavText.shown(r.distance))\(r.tolls ? "・有料道路あり" : "")\(r.own ? "（渋滞は入っていません）" : "")").font(.headline).monospacedDigit()
             } else if let n = nav.notice {
                 HStack { Text(n); Spacer(); Button("もう一度") { nav.load() }.buttonStyle(.bordered) }
             }
@@ -611,7 +627,7 @@ private struct ChoosePanel: View {
                         Spacer()
                         VStack(alignment: .trailing, spacing: 1) {
                             Text(NavText.shown(c.distance)).monospacedDigit()
-                            Text(c.tolls ? "有料道路あり" : "無料").font(.subheadline).foregroundStyle(c.tolls ? Color.orange : Color.secondary)
+                            Text((c.tolls ? "有料道路あり" : "無料") + (c.own ? "・渋滞なしの計算" : "")).font(.subheadline).foregroundStyle(c.tolls ? Color.orange : Color.secondary)
                         }
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)

@@ -88,5 +88,63 @@ if let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/banchi.bin")
     ok(near(35.215266, 136.788612).contains(68), "白山町68")
     ok(b.points(south: 35.6, west: 139.7, north: 35.61, east: 139.71).isEmpty, "愛知の外は空")
 } else { ok(false, "番地のデータを読む") }
+// 道のデータ（tools/fetch-data.sh で取ってくる）
+ok(RoadGuide.fits(["through", "right"], .right) && !RoadGuide.fits(["through"], .right) && RoadGuide.fits([], .straight), "車線の当てはめ")
+ok(Roads(Data("BAN1".utf8)) == nil, "違うデータは読まない")
+if let d = try? Data(contentsOf: URL(fileURLWithPath: "Resources/roads.bin"), options: .mappedIfSafe), let r = Roads(d) {
+    // 名古屋高速の下の国道でも、向きの合う道だけ
+    let g = GeoPoint(lat: 35.1709, lon: 136.8841)
+    ok(!r.near(g, within: 80).isEmpty, "名古屋駅前に道がある")
+    var loose = 0
+    for i in stride(from: 0, to: r.edges, by: 997) {
+        let s = r.shape(i << 1), b = r.shape(i << 1 | 1)
+        var l = 0.0
+        for k in 1..<s.count { l += s[k - 1].distance(to: s[k]) }
+        if abs(l - r.length(i << 1)) > max(0.5, l * 0.01) || s.first != b.last || s.last != r.at(r.end(i << 1)) { loose += 1 }
+        for k in r.outRange(r.end(i << 1)) where r.start(r.out(k)) != r.end(i << 1) || !r.open(r.out(k)) { loose += 1 }
+    }
+    ok(loose == 0, "道の形と長さとつながりが合う \(loose)")
+    // 道の上をそのまま走ったら、同じ道だと分かる
+    var tried = 0, same = 0
+    for i in stride(from: 0, to: r.edges, by: 1499) where r.length(i << 1) > 60 && r.kind(i << 1) < 6 {
+        let line = r.open(i << 1) ? i << 1 : i << 1 | 1, s = r.shape(line)
+        let g = RoadGuide(RoutePlan(steps: [RouteStepIn(points: s, text: "")]), r)
+        tried += 1
+        if g.spans.contains(where: { $0.line == line && $0.to - $0.from > r.length(line) * 0.7 }) { same += 1 }
+    }
+    ok(tried > 50 && Double(same) > Double(tried) * 0.97, "走っている道が分かる \(same)/\(tried)")
+    // 電波が無い時の道探し。稲沢駅のあたり → 名古屋駅（Apple は 14〜16km・29〜31分）
+    let a = GeoPoint(lat: 35.2510, lon: 136.8130), b = GeoPoint(lat: 35.1709, lon: 136.8815)
+    for (avoid, name) in [(false, "ふつう"), (true, "有料なし")] {
+        guard let q = Router(roads: r, avoidTolls: avoid).find(from: a, course: nil, to: b) else { ok(false, "道が見つかる \(name)"); continue }
+        let p = RoutePlan(steps: q.steps)
+        ok(q.length > 13_000 && q.length < 18_000 && q.time > 1200 && q.time < 2400, "\(name) \(Int(q.length))m \(Int(q.time / 60))分")
+        ok(abs(p.length - q.length) < 60 && p.points[0].distance(to: a) < 80 && p.points.last!.distance(to: b) < r.near(b, within: 300)[0].offset + 30, "\(name) 線が端から端までつながる \(Int(p.length)) \(Int(p.points[0].distance(to: a))) \(Int(p.points.last!.distance(to: b)))")
+        ok(!avoid || !q.tolls, "\(name) 有料")
+        ok(p.maneuvers.last?.kind == .arrive && p.maneuvers.dropLast().allSatisfy { $0.kind != .straight }, "\(name) 案内の文の向きが読める")
+        // 禁止の曲がり方と一方通行を守っているか、道をなぞって確かめる
+        let t = RoadGuide(p, r).spans.filter { $0.to - $0.from > 1 }
+        var bad = 0
+        for i in t.indices.dropFirst() where r.banned(t[i - 1].line, t[i].line) { bad += 1 }
+        ok(bad == 0 && t.allSatisfy { r.open($0.line) }, "\(name) 一方通行・曲がれない所")
+    }
+    ok(Router(roads: r).find(from: a, course: nil, to: GeoPoint(lat: 35.68, lon: 139.76)) == nil, "データの外は見つからないと返す")
+} else { print("道のデータが無いので、道のテストは飛ばした") }
+if let d = try? Data(contentsOf: URL(fileURLWithPath: "Resources/map.bin"), options: .mappedIfSafe), let m = MapData(d) {
+    let nagoya = GeoPoint(lat: 35.1709, lon: 136.8815)
+    ok(m.search("稲沢駅", near: nagoya).first.map { $0.at.distance(to: GeoPoint(lat: 35.2514, lon: 136.8222)) < 1500 } ?? false || m.search("稲沢", near: nagoya).contains { $0.kind == 4 }, "名前で探す（稲沢）")
+    ok(m.search("ｲｵﾝ", near: nagoya).contains { $0.name.contains("イオン") }, "半角のカナでも探せる")
+    ok(m.search("ありえない名前の店", near: nagoya).isEmpty, "無い物は無い")
+    ok(!m.nearby([7], nagoya).isEmpty, "近くのガソリンスタンド")
+    var n = 0, wild = 0
+    m.shapes(south: 35.245, west: 136.815, north: 35.255, east: 136.829, near: true, want: { $0 == 5 }) { _, r in
+        n += 1
+        for p in r[0] where p.lat < 35.22 || p.lat > 35.28 || p.lon < 136.79 || p.lon > 136.86 { wild += 1; _ = p }
+    }
+    ok(n > 500 && wild == 0, "稲沢駅のまわりの建物 \(n) 形のおかしい点 \(wild)")
+    n = 0
+    m.shapes(south: 34.6, west: 136.7, north: 35.4, east: 137.8, near: false, want: { _ in true }) { _, _ in n += 1 }
+    ok(n > 5000, "引いた時の地図 \(n)")
+} else { print("地図のデータが無いので、地図のテストは飛ばした") }
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")

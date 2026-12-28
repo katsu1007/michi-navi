@@ -11,6 +11,9 @@ struct Place: Identifiable, Codable, Equatable {
     init(name: String, address: String, lat: Double, lon: Double) {
         self.name = name; self.address = address; self.lat = lat; self.lon = lon
     }
+    init(_ l: MapData.Label) {
+        self.init(name: l.name, address: MapData.kindNames[min(l.kind, MapData.kindNames.count - 1)], lat: l.at.lat, lon: l.at.lon)
+    }
     init(_ m: MKMapItem) {
         let p = m.placemark
         let parts = [p.administrativeArea, p.locality, p.subLocality, p.thoroughfare, p.subThoroughfare].compactMap { $0 }
@@ -63,6 +66,10 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
     private var lastCenter: CLLocationCoordinate2D?
     private let completer = MKLocalSearchCompleter()
     private var ticket = 0
+    /// 電波が無い時は、スマホの中の名前から探す
+    var data: MapData?
+    var online = true
+    private var own: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -78,7 +85,24 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
         results = []
         message = nil
         let q = text.trimmingCharacters(in: .whitespaces)
-        if q.isEmpty { completer.cancel(); hints = [] } else { completer.queryFragment = q }
+        own?.cancel()
+        if q.isEmpty { completer.cancel(); hints = []; return }
+        if online || data == nil { completer.queryFragment = q } else {
+            hints = []
+            own = Task {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                let l = await names(q)
+                if !Task.isCancelled, text.trimmingCharacters(in: .whitespaces) == q { results = l; if l.isEmpty { message = Self.none } }
+            }
+        }
+    }
+    private static let none = "見つかりませんでした。電波が無い時は、スマホの中の名前（駅・町・お店など）だけ探せます。"
+
+    private func names(_ q: String) async -> [Place] {
+        guard let d = data else { return [] }
+        let g = center.map { GeoPoint($0) }
+        return await Task.detached(priority: .userInitiated) { d.search(q, near: g).map(Place.init) }.value
     }
 
     func clear() { text = ""; results = []; message = nil }
@@ -98,6 +122,7 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
     }
     func submit() async -> Place? {
         remember(word: text)
+        if !online, data != nil { results = await names(text); message = results.isEmpty ? Self.none : nil; return nil }
         let r = MKLocalSearch.Request()
         r.naturalLanguageQuery = text
         if let c = center { r.region = MKCoordinateRegion(center: c, latitudinalMeters: 60_000, longitudinalMeters: 60_000) }
@@ -105,6 +130,12 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
     }
     func near(_ q: QuickCategory) async {
         guard let c = center else { message = "現在地が分かるまでお待ちください。"; return }
+        if !online, let d = data {
+            let k: Set<Int> = ["ガソリン": [7], "コーヒー": [13], "ごはん": [13], "お店": [6, 12], "駐車場": [16]][q.id] ?? []
+            results = d.nearby(k, GeoPoint(c)).map(Place.init)
+            message = results.isEmpty ? "近くには見つかりませんでした。電波が無い時は、スマホの中の名前だけ探せます。" : nil
+            return
+        }
         let r = MKLocalPointsOfInterestRequest(center: c, radius: 8000)
         r.pointOfInterestFilter = MKPointOfInterestFilter(including: q.kinds)
         _ = await run(MKLocalSearch(request: r), direct: false)

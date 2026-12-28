@@ -101,6 +101,7 @@ struct MapView: UIViewRepresentable {
 
         func sync(_ m: MKMapView, _ results: [Place], _ insets: UIEdgeInsets) {
             lookSync(m)
+            ownSync(m)
             savedSync(m)
             pinsSync(m, results, insets)
             linesSync(m, insets)
@@ -123,6 +124,39 @@ struct MapView: UIViewRepresentable {
                 icon = p.icon
                 m.view(for: puck)?.image = PuckArt.image(icon)
             }
+        }
+
+        // MARK: 自前の地図
+
+        private var ownMap: OfflineOverlay?
+        private var names: [LabelAnnotation] = []
+        private func ownSync(_ m: MKMapView) {
+            let on = nav.offlineMap && !nav.prefs.photo || nav.offlineMap && !nav.online, dark = m.traitCollection.userInterfaceStyle == .dark
+            if !on {
+                guard let o = ownMap else { return }
+                m.removeOverlay(o); ownMap = nil
+                m.removeAnnotations(names); names = []
+                return
+            }
+            if ownMap?.dark == dark { return }
+            guard let d = nav.mapData, let r = nav.roads else { return }
+            if let o = ownMap { m.removeOverlay(o) }
+            let o = OfflineOverlay(d, r, dark: dark)
+            ownMap = o
+            m.insertOverlay(o, at: 0, level: .aboveRoads)
+            namesSync(m)
+        }
+        private func namesSync(_ m: MKMapView) {
+            guard ownMap != nil, let d = nav.mapData, m.bounds.width > 0 else { return }
+            let r = m.region, z = log2(360 / r.span.longitudeDelta * Double(m.bounds.width) / 256)
+            let want = r.span.latitudeDelta > 1.5 ? [] : d.labels(
+                south: r.center.latitude - r.span.latitudeDelta / 2, west: r.center.longitude - r.span.longitudeDelta / 2,
+                north: r.center.latitude + r.span.latitudeDelta / 2, east: r.center.longitude + r.span.longitudeDelta / 2, zoom: z + 0.3, limit: 160)
+            let ids = Set(want.map(\.id)), old = Set(names.map(\.label.id))
+            m.removeAnnotations(names.filter { !ids.contains($0.label.id) })
+            let new = want.filter { !old.contains($0.id) }.map(LabelAnnotation.init)
+            m.addAnnotations(new)
+            names = names.filter { ids.contains($0.label.id) } + new
         }
 
         private var savedPins: [SavedAnnotation] = []
@@ -164,7 +198,7 @@ struct MapView: UIViewRepresentable {
             numbers = numbers.filter { keep.contains(key($0.coordinate)) } + new
         }
 
-        func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { numbersSync(m) }
+        func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { numbersSync(m); namesSync(m) }
 
         private func puckSync(_ m: MKMapView) {
             guard let p = nav.puck, UIApplication.shared.applicationState != .background else { return }
@@ -319,6 +353,12 @@ struct MapView: UIViewRepresentable {
                 v.displayPriority = .defaultHigh
                 return v
             }
+            if let l = a as? LabelAnnotation {
+                let v = m.dequeueReusableAnnotationView(withIdentifier: "name") as? LabelView ?? LabelView(annotation: a, reuseIdentifier: "name")
+                v.annotation = a
+                v.show(l.label)
+                return v
+            }
             if let b = a as? BanchiAnnotation {
                 let v = m.dequeueReusableAnnotationView(withIdentifier: "banchi") as? BanchiView ?? BanchiView(annotation: a, reuseIdentifier: "banchi")
                 v.annotation = a
@@ -332,6 +372,7 @@ struct MapView: UIViewRepresentable {
         }
 
         func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {
+            if let f = o as? OfflineOverlay { return OfflineRenderer(f) }
             guard let l = o as? RouteLine else { return MKOverlayRenderer(overlay: o) }
             let r = MKPolylineRenderer(polyline: l)
             r.lineCap = .round

@@ -11,8 +11,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
+      - run: sh tools/fetch-data.sh
       - name: 案内の計算のテスト
         run: swiftc Core/*.swift Tests/main.swift -o t && ./t
   # Mac の時間は無料の分が限られる。コミットの文に [画面] で画面を撮る、[IPA] で配るファイルを作る（かつが「作って」と言った時だけ）
@@ -24,9 +26,10 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
+      - run: sh tools/fetch-data.sh
       - run: brew install xcodegen && xcodegen generate
       - name: 組み立てて画面を撮る
-        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || '' }}
+        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || '' }}
       - name: 画面を置く
         if: always()
         run: |
@@ -40,6 +43,7 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
+      - run: sh tools/fetch-data.sh
       - run: brew install xcodegen && xcodegen generate
       - run: |
           xcodebuild -project MichiNavi.xcodeproj -target MichiNavi -configuration Release -sdk iphoneos \

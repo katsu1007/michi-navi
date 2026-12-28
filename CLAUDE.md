@@ -21,11 +21,21 @@
 ## かつの希望（2026-12-28）
 - **方針は「各マップの良いとこどり」**：Apple＝地図の見やすさ、Google＝候補の出る検索、Yahoo!＝番地、ペリカン＝メニュー。考え方だけ取り入れて、データや絵は写さない
 - ペリカンの「ナビゲーションエンジン」の表を全部盛りにしたい：今の渋滞・いつもの混み具合（Apple のルートで済み）、車線の案内、OpenStreetMap、オフライン
-- **オフライン（地図をダウンロードして使う）の案**：OpenStreetMap から、道・建物・名前を小さくまとめたデータを作る。Apple の地図の部品に `MKTileOverlay` で自分で描いた地図をかぶせ（今の画面・しるし・番地をそのまま使える）、道の探し方も自前で書く。Apple の地図はよそのアプリからは保存できない。データは GitHub の ubuntu で作る（この作業場所からは download.geofabrik.de が途中で切れる）
-- オービスを載せたい：固定式は県警が場所を公表していない。OpenStreetMap（overpass-api.de）で数を確かめたかったが、2026-12-28 はつながらなかった。移動式は県警が予定（町の名前まで）を PDF と X で公開している
 - 検索の履歴を残す／場所を選んだら、合っているか確かめてから「出発」／設定のボタン／お気に入り（自宅・職場・行ってみたい・お気に入り。`SavedModel.swift`）／「ペリカン」（Pelican: Automotive assistant）の**メニューの並べ方**を参考に（下に丸いメニュー、メーターと地図の切り替え。丸写しはしない）
 
 ## 作り方
 - main に push すると GitHub Actions が計算のテスト。コミットの文に `[画面]` で画面を撮って release `shots` へ（`[画面:確認]` は行き先を確かめる画面だけ）、`[IPA]` で release `ipa-latest` へ。**IPA は、かつが「作って」と言うまで作らない**
 - 非公開なので Mac の時間に限りがある。`[画面]` は見た目を変えた時だけ
 - 出す前に `project.yml` の `CURRENT_PROJECT_VERSION` を上げる
+
+## 道と地図のデータ（2026-12-28）
+
+- 元は OpenStreetMap（ODbL。設定の画面に「© OpenStreetMap contributors」を出している）。`.github/workflows/osm.yml` が GitHub の ubuntu で作り、release「osm」に置く（`roads.bin.gz`・`map.bin.gz`・元の `aichi.osm.pbf`）。**大きいのでリポジトリには入れない**。組み立ての時に `tools/fetch-data.sh` が取ってくる。新しくしたい時は osm.yml を手で動かす
+  - この作業場所からは download.geofabrik.de・overpass-api.de が途中で切れる（許可してあってもだめ）。release からは取れる
+- `Core/Roads.swift`＝道（車線・制限速度・オービス・曲がれない所）、`Core/Router.swift`＝電波が無い時の道探し、`Core/MapData.swift`＝自前の地図と名前の検索、`Sources/OfflineMap.swift`＝それを描く
+- **数えた結果（愛知のまわり）**：車線の矢印は道91万本のうち161本だけ＝**車線ごとの案内はできない**。車線の数は大きい道の6〜9割にある → 曲がる前に「右側・左側の車線へ」と出す（`RoadGuide.sides`）。制限速度は、駅から駅の24本のルートで走る道の58%。オービスは範囲全体で10か所（愛知は5か所くらい、岐阜も含む）。建物の形は249万棟
+- **Apple のルートとの重なり**（`tools/check`）：24本・550km でほぼ100%。ルートの例は `.github/workflows/routes.yml` が release「routes」に置く（Mac で `-AppleLanguages "(ja)"` を付けないと英語で返る）
+- **自前の道探し**（`tools/check-route`）：時間の見積もりは Apple の平均0.98倍（一番ずれた物で0.66〜1.25倍。街の中の渋滞は分からないので短く出る）。1回 0.02〜0.2秒（この作業場所で。iPhone では測っていない）
+- 手元のテスト：公式の Swift（Docker の swift:6.1-noble を展開して chroot）で `swiftc Core/*.swift Tests/main.swift` が回る。画面のコードは Mac でしか組み立てられない
+- 画面を撮る印：`[画面]`＝全部、`[画面:確認]`＝保存と行き先、`[画面:電波なし]`＝自前の地図だけ
+- オービス：固定式は県警が場所を公表していない。移動式は県警が予定（町の名前まで）を PDF と X で公開している（アプリには入れていない）

@@ -26,25 +26,31 @@ struct SettingsSheet: View {
                         }
                     }
                 }
-                Section("案内") {
+                Section {
                     Toggle("声で案内する", isOn: $prefs.voice)
                     Picker("声の速さ", selection: $prefs.voiceRate) {
                         Text("ゆっくり").tag(0.85); Text("ふつう").tag(1.0); Text("速い").tag(1.12)
                     }
+                    Toggle("寄っておく車線を出す", isOn: $prefs.lanes)
+                    Toggle("制限速度を出す", isOn: $prefs.limit)
+                    Toggle("オービスを知らせる", isOn: $prefs.camera)
                     Toggle("有料道路を使わない", isOn: $prefs.avoidTolls)
                     Toggle("高速道路を使わない", isOn: $prefs.avoidHighways)
                     Toggle("いつも北を上にする", isOn: $prefs.northUp)
+                } header: { Text("案内") } footer: {
+                    Text("車線・制限速度・オービスは愛知県だけです。みんなで作っている地図のデータなので、抜けや古い所があります。車線は、右に曲がる時は右側、左に曲がる時は左側をお知らせします（どの車線が右折専用かまでは、ほとんどの道で分かりません）。実際の標識に従ってください。移動式のオービスは入っていません。")
                 }
                 Section {
                     Picker("画面の色", selection: $prefs.look) {
                         Text("自動").tag("auto"); Text("明るい").tag("light"); Text("暗い").tag("dark")
                     }
+                    Toggle("いつも自前の地図を使う", isOn: $prefs.ownMap)
                     Toggle("航空写真", isOn: $prefs.photo)
                     Toggle("渋滞", isOn: $prefs.traffic)
                     Toggle("番地（愛知県だけ）", isOn: $prefs.banchi)
                     Toggle("天気", isOn: $prefs.weather)
                 } header: { Text("地図") } footer: {
-                    Text("番地は、地図を大きく拡大すると出ます。「33-5」の形は土地の番号で、家の住所と違うことがあります。「10〜13・25」の形は、近くの番地をまとめたものです。")
+                    Text("電波が無い所では、スマホの中に入っている自前の地図・検索・道案内に自動で切り替わります（愛知県のまわりだけ）。その間は、渋滞と天気は出ません。\n番地は、地図を大きく拡大すると出ます。「33-5」の形は土地の番号で、家の住所と違うことがあります。「10〜13・25」の形は、近くの番地をまとめたものです。")
                 }
                 Section {
                     Button("履歴をすべて消す", role: .destructive) { asking = true }
@@ -59,6 +65,9 @@ struct SettingsSheet: View {
                     https://www.geospatial.jp/ckan/organization/moj-mapdata
 
                     まとめた番地：「街区レベル位置参照情報」国土交通省（2025年・23_2025.csv）を加工して作成
+
+                    自前の地図・道・制限速度・オービス：© OpenStreetMap contributors（ODbL）
+                    https://www.openstreetmap.org/copyright
 
                     天気：Open-Meteo.com（CC BY 4.0）。現在地と行き先を約10kmに丸めて送ります。
                     """)

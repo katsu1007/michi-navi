@@ -10,7 +10,7 @@ xcrun simctl privacy $ID grant location $B
 xcrun simctl location $ID set 35.2510,136.8130
 mkdir -p shots
 # 関数の前に付けた値は sh だと後まで残るので、毎回消す
-run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP; unset SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED; }
+run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP; unset SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN; }
 shot() { xcrun simctl io $ID screenshot shots/$1.png; }
 # 引数に place と付けると、保存した場所と、行き先を確かめる画面だけ撮る
 if [ "$1" = place ]; then
@@ -18,6 +18,20 @@ if [ "$1" = place ]; then
   sleep 8; shot 1-home; sleep 4; shot 2-saved; sleep 9; shot 3-place
   exit 0
 fi
+# 電波が無い時（自前の地図・検索・道案内）。引数 own はここだけ撮る
+own() {
+  export SIMCTL_CHILD_DEMO_OWN=1; run; sleep 9; shot o1-home
+  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.1712,136.8830,1500; run; sleep 11; shot o2-nagoya
+  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.12,136.92,60000; run; sleep 11; shot o3-far
+  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_SEARCH=名古屋城; run; sleep 9; shot o4-search
+  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; sleep 17; shot o5-choose
+  sleep 6; drive; sleep 14; shot o6-guide; sleep 22; shot o7-guide
+  xcrun simctl ui $ID appearance dark; sleep 4; shot o8-dark; xcrun simctl ui $ID appearance light
+  xcrun simctl location $ID set 35.2510,136.8130
+  ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"
+}
+drive() { xcrun simctl location $ID start --speed=14 --interval=1 35.25088,136.81300 35.25090,136.81343 35.24964,136.81338 35.24970,136.82158 35.25117,136.82627 35.24869,136.82762; }
+if [ "$1" = own ]; then own; exit 0; fi
 run; sleep 14; shot 1-home
 export SIMCTL_CHILD_DEMO_AT=34.9835,137.1695,280 ; run; sleep 13; shot 2-chiban
 export SIMCTL_CHILD_DEMO_SET=1 ; run; sleep 5; shot 3-settings

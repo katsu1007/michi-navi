@@ -12,6 +12,11 @@ final class Prefs: ObservableObject {
     @AppStorage("traffic") var traffic = true
     @AppStorage("photo") var photo = false
     @AppStorage("weather") var weather = true
+    @AppStorage("lanes") var lanes = true
+    @AppStorage("limit") var limit = true
+    @AppStorage("camera") var camera = true
+    /// 自前の地図をいつも使う（切ってある時は、電波が無い時だけ）
+    @AppStorage("ownMap") var ownMap = false
     @AppStorage("look") var look = "auto"
     @AppStorage("icon") var icon = "car"
 
