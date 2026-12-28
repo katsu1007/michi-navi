@@ -53,6 +53,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var voiceOn: Bool { didSet { voice.on = voiceOn; if !voiceOn { voice.stop() }; UserDefaults.standard.set(voiceOn, forKey: "voice") } }
     @Published var avoidTolls: Bool { didSet { UserDefaults.standard.set(avoidTolls, forKey: "avoidTolls"); if phase == .choose, let t = target { choose(t) } } }
 
+    @Published var banchiOn: Bool { didSet { UserDefaults.standard.set(banchiOn, forKey: "banchi") } }
+
     let search = SearchModel()
     private let voice = Voice()
     private let manager = CLLocationManager()
@@ -70,6 +72,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let d = UserDefaults.standard
         voiceOn = d.object(forKey: "voice") as? Bool ?? true
         avoidTolls = d.bool(forKey: "avoidTolls")
+        banchiOn = d.object(forKey: "banchi") as? Bool ?? true
         super.init()
         voice.on = voiceOn
         manager.delegate = self

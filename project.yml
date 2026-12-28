@@ -11,6 +11,8 @@ targets:
       - Core
       - Sources
       - path: Resources/Assets.xcassets
+      - path: Resources/banchi.bin
+        buildPhase: resources
     info:
       path: Sources/Info.plist
       properties:
@@ -29,7 +31,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.katsu.michinavi
         MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

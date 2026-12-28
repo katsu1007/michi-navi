@@ -40,7 +40,7 @@ struct RootView: View {
                 .background(HeightReader(value: $topH))
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom) {
-                    if nav.phase != .choose { SpeedView() }
+                    if nav.phase != .choose { SpeedView().padding(.bottom, 24) }   // 下に Apple の印と法律の字が出る
                     Spacer()
                     if nav.phase != .choose { SideButtons() }
                 }
@@ -188,6 +188,9 @@ private struct SideButtons: View {
     var body: some View {
         VStack(spacing: 10) {
             round(nav.voiceOn ? "speaker.wave.2.fill" : "speaker.slash.fill", nav.voiceOn ? "声の案内を消す" : "声の案内を出す") { nav.voiceOn.toggle() }
+            if nav.phase == .browse {
+                round(nav.banchiOn ? "number.circle.fill" : "number.circle", nav.banchiOn ? "番地を消す" : "番地を出す") { nav.banchiOn.toggle() }
+            }
             round(nav.northUp ? "n.circle" : "location.north.line.fill", nav.northUp ? "進む向きを上にする" : "北を上にする") { nav.northUp.toggle(); nav.follow = true }
             round(nav.follow ? "location.fill" : "location", "現在地に戻る") { nav.follow = true }
         }
@@ -268,6 +271,10 @@ struct SearchSheet: View {
                                 row(p, "clock").swipeActions { Button("消す", role: .destructive) { search.forget(p) } }
                             }
                         }
+                    }
+                    Section("番地について") {
+                        Text("地図を大きく拡大すると、番地が出ます（愛知県だけ）。近くの番地をまとめて出すので、建物の位置とは少しずれます。\n出典：「街区レベル位置参照情報」国土交通省（2025年・23_2025.csv）を加工して作成")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
                     ForEach(search.hints, id: \.self) { h in

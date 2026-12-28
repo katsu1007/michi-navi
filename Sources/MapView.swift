@@ -2,6 +2,38 @@ import MapKit
 import SwiftUI
 
 final class PuckAnnotation: NSObject, MKAnnotation { @objc dynamic var coordinate = CLLocationCoordinate2D() }
+final class BanchiAnnotation: NSObject, MKAnnotation {
+    let coordinate: CLLocationCoordinate2D
+    let label: String
+    init(_ p: BanchiPoint) { coordinate = p.at.coordinate; label = p.label }
+}
+
+/// 番地の字。地図を回しても字は立ったまま
+final class BanchiView: MKAnnotationView {
+    private let text = UILabel()
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        text.font = .systemFont(ofSize: 12, weight: .semibold)
+        text.textColor = .label
+        text.textAlignment = .center
+        text.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.72)
+        text.layer.cornerRadius = 4
+        text.clipsToBounds = true
+        addSubview(text)
+        isEnabled = false
+        collisionMode = .rectangle
+        displayPriority = .defaultLow
+        zPriority = .min
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func show(_ s: String) {
+        text.text = s
+        let z = text.intrinsicContentSize
+        frame.size = CGSize(width: z.width + 8, height: z.height + 3)
+        text.frame = bounds
+        accessibilityLabel = "番地 \(s)"
+    }
+}
 final class RouteLine: MKPolyline { var main = true; var casing = false }
 
 /// 上から見た車のしるし
@@ -37,6 +69,15 @@ struct MapView: UIViewRepresentable {
         m.showsCompass = false
         m.showsUserLocation = false
         m.isPitchEnabled = true
+        #if DEBUG
+        // 画面の確かめ用
+        if let t = ProcessInfo.processInfo.environment["DEMO_AT"]?.split(separator: ",").compactMap({ Double($0) }), t.count == 3 {
+            nav.follow = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                m.setCamera(MKMapCamera(lookingAtCenter: .init(latitude: t[0], longitude: t[1]), fromDistance: t[2], pitch: 0, heading: 0), animated: false)
+            }
+        }
+        #endif
         m.addGestureRecognizer(UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.long(_:))))
         return m
     }
@@ -59,6 +100,9 @@ struct MapView: UIViewRepresentable {
         private var pins: [MKPointAnnotation] = []
         private var places: [ObjectIdentifier: Place] = [:]
         private var back: Task<Void, Never>?
+        private var numbers: [BanchiAnnotation] = []
+        private lazy var store: BanchiStore? = Bundle.main.url(forResource: "banchi", withExtension: "bin")
+            .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(BanchiStore.init)
 
         init(_ n: NavModel) { nav = n }
 
@@ -66,7 +110,34 @@ struct MapView: UIViewRepresentable {
             pinsSync(m, results, insets)
             linesSync(m, insets)
             puckSync(m)
+            if nav.banchiOn != numbersOn || nav.phase != numbersPhase { numbersSync(m) }
         }
+
+        private var numbersOn = false
+        private var numbersPhase = NavModel.Phase.browse
+
+        /// ぐっと拡大した時だけ番地を出す。走っている間は、自分で地図を触った時と、着く手前だけ
+        private func numbersSync(_ m: MKMapView) {
+            numbersOn = nav.banchiOn
+            numbersPhase = nav.phase
+            let driving = nav.phase == .guide && nav.follow && (nav.guide?.remaining ?? .infinity) > 400
+            var want: [BanchiPoint] = []
+            if nav.banchiOn, !driving, m.camera.centerCoordinateDistance < 1100 {
+                let r = m.region
+                want = store?.points(south: r.center.latitude - r.span.latitudeDelta / 2, west: r.center.longitude - r.span.longitudeDelta / 2,
+                                     north: r.center.latitude + r.span.latitudeDelta / 2, east: r.center.longitude + r.span.longitudeDelta / 2) ?? []
+            }
+            func key(_ c: CLLocationCoordinate2D) -> String { String(format: "%.6f,%.6f", c.latitude, c.longitude) }
+            let keep = Set(want.map { key($0.at.coordinate) })
+            let old = Set(numbers.map { key($0.coordinate) })
+            let gone = numbers.filter { !keep.contains(key($0.coordinate)) }
+            let new = want.filter { !old.contains(key($0.at.coordinate)) }.map(BanchiAnnotation.init)
+            m.removeAnnotations(gone)
+            m.addAnnotations(new)
+            numbers = numbers.filter { keep.contains(key($0.coordinate)) } + new
+        }
+
+        func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { numbersSync(m) }
 
         private func puckSync(_ m: MKMapView) {
             guard let p = nav.puck else { return }
@@ -198,6 +269,12 @@ struct MapView: UIViewRepresentable {
                 v.zPriority = .max
                 v.isEnabled = false
                 v.accessibilityLabel = "現在地"
+                return v
+            }
+            if let b = a as? BanchiAnnotation {
+                let v = m.dequeueReusableAnnotationView(withIdentifier: "banchi") as? BanchiView ?? BanchiView(annotation: a, reuseIdentifier: "banchi")
+                v.annotation = a
+                v.show(b.label)
                 return v
             }
             let v = MKMarkerAnnotationView(annotation: a, reuseIdentifier: "pin")

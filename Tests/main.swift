@@ -68,5 +68,18 @@ var early = false
 for _ in 0..<10 { if let u = t4.update(at(100, 80), course: nil, speed: 0, accuracy: 10), u.offRoute { early = true } }
 ok(!early, "駐車場から始められる")
 ok(plan.ahead(of: 1200).count == 4 && abs(plan.ahead(of: 1200)[0].distance(to: at(1000, -200))) < 1, "通った所を消す")
+
+// 番地。答えは国交省の元の表（大矢青山町・大矢白山町の行）から
+ok(BanchiPoint(at: o, numbers: [69, 70, 74, 75, 76, 77]).label == "69・70・74〜77", "番地のまとめ方")
+ok(BanchiPoint(at: o, numbers: [1, 3, 5, 7, 9]).label == "1・3・5 ほか", "長い時は ほか")
+if let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/banchi.bin")), let b = BanchiStore(data) {
+    func near(_ la: Double, _ lo: Double) -> [Int] {
+        b.points(south: la - 2e-6, west: lo - 2e-6, north: la + 2e-6, east: lo + 2e-6).flatMap(\.numbers)
+    }
+    ok(near(35.215170, 136.789569).contains(18) && near(35.215170, 136.789569).contains(20), "青山町18・20")
+    ok(near(35.214754, 136.788747).contains(63), "青山町63")
+    ok(near(35.215266, 136.788612).contains(68), "白山町68")
+    ok(b.points(south: 35.6, west: 139.7, north: 35.61, east: 139.71).isEmpty, "愛知の外は空")
+} else { ok(false, "番地のデータを読む") }
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")
