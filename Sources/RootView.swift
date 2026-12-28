@@ -89,12 +89,12 @@ struct RootView: View {
     /// 画面の確かめ用（GitHub の Mac だけ。配るアプリには入らない）
     private func demo() async {
         let e = ProcessInfo.processInfo.environment
+        if e["DEMO_OWN"] != nil { nav.demoOffline() }
         if let q = e["DEMO_SEARCH"] {
             try? await Task.sleep(for: .seconds(5))
             search.text = q
             searching = true
         }
-        if e["DEMO_OWN"] != nil { nav.demoOffline() }
         if e["DEMO_SET"] != nil { setting = true }
         if e["DEMO_SAVED"] != nil {
             // 公開の場所だけ。試し用

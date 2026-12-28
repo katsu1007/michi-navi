@@ -100,8 +100,8 @@ struct MapView: UIViewRepresentable {
         init(_ n: NavModel) { nav = n }
 
         func sync(_ m: MKMapView, _ results: [Place], _ insets: UIEdgeInsets) {
-            lookSync(m)
             ownSync(m)
+            lookSync(m)
             savedSync(m)
             pinsSync(m, results, insets)
             linesSync(m, insets)
@@ -111,13 +111,16 @@ struct MapView: UIViewRepresentable {
 
         private func lookSync(_ m: MKMapView) {
             let p = nav.prefs
-            let s = "\(p.photo)|\(p.traffic)"
+            // 自前の地図の間は、Apple のお店の印と渋滞を出さない
+            let own = ownMap != nil, s = "\(p.photo)|\(p.traffic)|\(own)"
             if s != style {
                 style = s
                 if p.photo {
                     let c = MKHybridMapConfiguration(elevationStyle: .flat); c.showsTraffic = p.traffic; m.preferredConfiguration = c
                 } else {
-                    let c = MKStandardMapConfiguration(elevationStyle: .flat); c.showsTraffic = p.traffic; m.preferredConfiguration = c
+                    let c = MKStandardMapConfiguration(elevationStyle: .flat); c.showsTraffic = p.traffic && !own
+                    if own { c.pointOfInterestFilter = .excludingAll }
+                    m.preferredConfiguration = c
                 }
             }
             if p.icon != icon {
@@ -135,6 +138,8 @@ struct MapView: UIViewRepresentable {
             if !on {
                 guard let o = ownMap else { return }
                 m.removeOverlay(o); ownMap = nil
+                lineKey = ""
+                style = ""
                 m.removeAnnotations(names); names = []
                 return
             }
@@ -143,7 +148,10 @@ struct MapView: UIViewRepresentable {
             if let o = ownMap { m.removeOverlay(o) }
             let o = OfflineOverlay(d, r, dark: dark)
             ownMap = o
-            m.insertOverlay(o, at: 0, level: .aboveRoads)
+            // Apple の字も隠す。道の線は、その上に引き直す
+            m.insertOverlay(o, at: 0, level: .aboveLabels)
+            lineKey = ""
+            style = ""
             namesSync(m)
         }
         private func namesSync(_ m: MKMapView) {
@@ -255,8 +263,8 @@ struct MapView: UIViewRepresentable {
                 let c = pts.map(\.coordinate)
                 let a = RouteLine(coordinates: c, count: c.count); a.main = main; a.casing = true
                 let b = RouteLine(coordinates: c, count: c.count); b.main = main
-                m.addOverlay(a, level: .aboveRoads)
-                m.addOverlay(b, level: .aboveRoads)
+                m.addOverlay(a, level: ownMap == nil ? .aboveRoads : .aboveLabels)
+                m.addOverlay(b, level: ownMap == nil ? .aboveRoads : .aboveLabels)
             }
             if nav.phase == .choose { for c in nav.choices where c.id != r?.id { add(c.plan.points, main: false) } }
             if nav.phase != .place, let r { add(nav.phase == .guide ? r.plan.ahead(of: nav.guide?.along ?? 0) : r.plan.points, main: true) }
@@ -372,7 +380,7 @@ struct MapView: UIViewRepresentable {
         }
 
         func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {
-            if let f = o as? OfflineOverlay { return OfflineRenderer(f) }
+            if let f = o as? OfflineOverlay { return MKTileOverlayRenderer(tileOverlay: f) }
             guard let l = o as? RouteLine else { return MKOverlayRenderer(overlay: o) }
             let r = MKPolylineRenderer(polyline: l)
             r.lineCap = .round

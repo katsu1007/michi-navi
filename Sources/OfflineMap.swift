@@ -14,21 +14,47 @@ final class Link: ObservableObject {
     }
 }
 
-/// 自前の地図。Apple の地図の代わりに、下に敷く
-final class OfflineOverlay: NSObject, MKOverlay {
-    let map: MapData, roads: Roads, dark: Bool
-    let coordinate = CLLocationCoordinate2D(latitude: 35, longitude: 137)
-    let boundingMapRect = MKMapRect.world
-    var canReplaceMapContent: Bool { true }
-    init(_ m: MapData, _ r: Roads, dark: Bool) { map = m; roads = r; self.dark = dark }
+/// 自前の地図。Apple の地図の代わりに、マスごとの絵を作って敷く
+final class OfflineOverlay: MKTileOverlay {
+    let dark: Bool
+    private let painter: MapPainter
+    private let cache = NSCache<NSString, NSData>()
+    private let work = OperationQueue()
+
+    init(_ m: MapData, _ r: Roads, dark: Bool) {
+        self.dark = dark
+        painter = MapPainter(map: m, roads: r, c: dark ? .dark : .light)
+        super.init(urlTemplate: nil)
+        canReplaceMapContent = true
+        tileSize = CGSize(width: 512, height: 512)
+        minimumZ = 2
+        maximumZ = 19
+        cache.countLimit = 150
+        work.maxConcurrentOperationCount = 3
+        work.qualityOfService = .userInitiated
+    }
+
+    override func loadTile(at path: MKTileOverlayPath, result: @escaping (Data?, Error?) -> Void) {
+        let key = "\(path.z)/\(path.x)/\(path.y)/\(path.contentScaleFactor)" as NSString
+        if let d = cache.object(forKey: key) { result(d as Data, nil); return }
+        work.addOperation { [self] in
+            let d = painter.tile(path, 512)
+            cache.setObject(d as NSData, forKey: key)
+            result(d, nil)
+        }
+    }
 }
 
-final class OfflineRenderer: MKOverlayRenderer {
-    private let map: MapData, roads: Roads, c: Palette
+struct MapPainter {
+    let map: MapData, roads: Roads, c: Palette
 
-    init(_ o: OfflineOverlay) {
-        map = o.map; roads = o.roads; c = o.dark ? .dark : .light
-        super.init(overlay: o)
+    func tile(_ p: MKTileOverlayPath, _ size: Double) -> Data {
+        let side = MKMapSize.world.width / pow(2, Double(p.z))
+        let rect = MKMapRect(x: Double(p.x) * side, y: Double(p.y) * side, width: side, height: side)
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = min(2, p.contentScaleFactor)
+        f.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: f).pngData { paint($0.cgContext, rect, size / side, size) }
     }
 
     struct Palette {
@@ -42,65 +68,69 @@ final class OfflineRenderer: MKOverlayRenderer {
                                   big: h(0x85744A), high: h(0x3F6FA8), highCase: h(0x1F3A5C))
     }
 
-    override func canDraw(_ r: MKMapRect, zoomScale: MKZoomScale) -> Bool { true }
-
     /// 道の太さ（画面の pt）。拡大するほど太く
     private static func width(_ k: Int, _ z: Double) -> Double {
         let at16 = [11.0, 10, 9.5, 8.5, 7, 4.6, 4.2, 2.6][k]
         return max(k < 4 ? 1.6 : 0.7, at16 * pow(1.55, z - 16))
     }
 
-    override func draw(_ r: MKMapRect, zoomScale: MKZoomScale, in g: CGContext) {
-        let z = 20 + log2(Double(zoomScale)), px = 1 / Double(zoomScale)      // px＝画面の 1pt
+    /// scale＝地図の目盛り1つが画面の何 pt か
+    private func paint(_ g: CGContext, _ r: MKMapRect, _ scale: Double, _ size: Double) {
+        let z = 20 + log2(scale)
+        func at(_ p: GeoPoint) -> CGPoint { let m = MKMapPoint(p.coordinate); return CGPoint(x: (m.x - r.minX) * scale, y: (m.y - r.minY) * scale) }
         let near = z >= 13.5
         // 太い道がとなりのマスで切れないように、少し広く読む
-        let e = r.insetBy(dx: -24 * px, dy: -24 * px)
+        let e = r.insetBy(dx: -24 / scale, dy: -24 / scale)
         let a = MKMapPoint(x: e.minX, y: e.maxY).coordinate, b = MKMapPoint(x: e.maxX, y: e.minY).coordinate
         g.setFillColor(c.land)
-        g.fill(rect(for: r))
+        g.fill(CGRect(x: 0, y: 0, width: size, height: size))
         g.setLineCap(.round); g.setLineJoin(.round)
 
-        var areas: [Int: CGMutablePath] = [:], lines: [Int: CGMutablePath] = [:]
+        var areas: [Int: CGMutablePath] = [:], holed: [Int: [CGPath]] = [:], lines: [Int: CGMutablePath] = [:]
         map.shapes(south: a.latitude, west: a.longitude, north: b.latitude, east: b.longitude, near: near, want: { k in
             k == 5 ? z >= 14.5 : k == 7 ? z >= 15 : k == 21 ? z >= 14.5 : k == 34 ? z >= 11 : k == 33 ? z >= 9.5 : true
         }) { k, rings in
             if k < 20 {
-                let p = areas[k] ?? CGMutablePath(); areas[k] = p
-                for q in rings { p.addLines(between: q.map(self.at)); p.closeSubpath() }
+                // 穴のある形は1つずつ塗る。まとめて塗ると、マスをまたいで2回入っている形が消える
+                let p = rings.count > 1 ? CGMutablePath() : areas[k] ?? CGMutablePath()
+                for q in rings { p.addLines(between: q.map(at)); p.closeSubpath() }
+                if rings.count > 1 { holed[k, default: []].append(p) } else { areas[k] = p }
             } else {
                 let p = lines[k] ?? CGMutablePath(); lines[k] = p
-                for q in rings { p.addLines(between: q.map(self.at)) }
+                for q in rings { p.addLines(between: q.map(at)) }
             }
         }
-        func fill(_ k: Int, _ col: CGColor) { if let p = areas[k] { g.addPath(p); g.setFillColor(col); g.fillPath(using: .evenOdd) } }
-        func stroke(_ p: CGPath?, _ col: CGColor, _ w: Double) { guard let p else { return }; g.addPath(p); g.setStrokeColor(col); g.setLineWidth(w * px); g.strokePath() }
+        func fill(_ k: Int, _ col: CGColor) {
+            g.setFillColor(col)
+            if let p = areas[k] { g.addPath(p); g.fillPath(using: .winding) }
+            for p in holed[k] ?? [] { g.addPath(p); g.fillPath(using: .evenOdd) }
+        }
+        func stroke(_ p: CGPath?, _ col: CGColor, _ w: Double) { guard let p else { return }; g.addPath(p); g.setStrokeColor(col); g.setLineWidth(w); g.strokePath() }
         fill(4, c.farm); fill(8, c.sand); fill(3, c.wood); fill(2, c.park); fill(6, c.school); fill(7, c.lot); fill(1, c.water)
         stroke(lines[21], c.water, max(0.8, pow(1.5, z - 15)))
         stroke(lines[20], c.water, max(1.2, 2.5 * pow(1.4, z - 14)))
-        if let p = areas[5] {
-            g.addPath(p); g.setFillColor(c.building); g.fillPath(using: .evenOdd)
-            if z >= 16 { stroke(p, c.edge, 0.7) }
-        }
-        g.setLineDash(phase: 0, lengths: [5 * px, 4 * px])
+        fill(5, c.building)
+        if z >= 16 { stroke(areas[5], c.edge, 0.7); for p in holed[5] ?? [] { stroke(p, c.edge, 0.7) } }
+        g.setLineDash(phase: 0, lengths: [5, 4])
         stroke(lines[23], c.rail, 1.2)
         g.setLineDash(phase: 0, lengths: [])
 
-        if near { roadsNear(g, z, px, a, b) } else {
+        if near { roadsNear(g, z, a, b, at) } else {
             for k in [34, 33, 32, 31, 30] { stroke(lines[k], k == 30 ? c.highCase : c.casing, Self.width(k - 30, max(z, 12)) * 0.62 + 1.2) }
             for (k, col) in [(34, c.small), (33, c.main), (32, c.main), (31, c.big), (30, c.high)] { stroke(lines[k], col, Self.width(k - 30, max(z, 12)) * 0.62) }
         }
         // 線路は、白黒のしま
         stroke(lines[22], c.rail, max(1.6, min(4, z - 11)))
         if z >= 14 {
-            g.setLineCap(.butt); g.setLineDash(phase: 0, lengths: [7 * px, 7 * px])
+            g.setLineCap(.butt); g.setLineDash(phase: 0, lengths: [7, 7])
             stroke(lines[22], c.small, max(1, min(2.4, z - 13)))
             g.setLineDash(phase: 0, lengths: [])
         }
     }
 
-    private func roadsNear(_ g: CGContext, _ z: Double, _ px: Double, _ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) {
+    private func roadsNear(_ g: CGContext, _ z: Double, _ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D, _ at: (GeoPoint) -> CGPoint) {
         // 地面の道と、橋・高架を分けて、高架を上に描く
-        var low = (0..<8).map { _ in CGMutablePath() }, high = (0..<8).map { _ in CGMutablePath() }, under = CGMutablePath()
+        let low = (0..<8).map { _ in CGMutablePath() }, high = (0..<8).map { _ in CGMutablePath() }, under = CGMutablePath()
         for i in roads.inside(south: a.latitude, west: a.longitude, north: b.latitude, east: b.longitude) {
             let d = i << 1, k = roads.kind(d), f = roads.flags(d)
             if k == 7, z < 15 { continue }
@@ -108,15 +138,14 @@ final class OfflineRenderer: MKOverlayRenderer {
             let q = roads.shape(d).map(at)
             if f & 32 != 0 { under.addLines(between: q) } else if f & 64 != 0 { high[k].addLines(between: q) } else { low[k].addLines(between: q) }
         }
-        g.setLineDash(phase: 0, lengths: [6 * px, 5 * px]); g.addPath(under); g.setStrokeColor(c.casing); g.setLineWidth(3 * px); g.strokePath()
+        g.setLineDash(phase: 0, lengths: [6, 5]); g.addPath(under); g.setStrokeColor(c.casing); g.setLineWidth(3); g.strokePath()
         g.setLineDash(phase: 0, lengths: [])
         let order = [7, 6, 5, 4, 3, 2, 1, 0], col = [c.high, c.big, c.main, c.main, c.small, c.small, c.small, c.small]
         for set in [low, high] {
-            for k in order { g.addPath(set[k]); g.setStrokeColor(k == 0 ? c.highCase : c.casing); g.setLineWidth((Self.width(k, z) + (z >= 15 ? 1.6 : 1)) * px); g.strokePath() }
-            for k in order { g.addPath(set[k]); g.setStrokeColor(col[k]); g.setLineWidth(Self.width(k, z) * px); g.strokePath() }
+            for k in order { g.addPath(set[k]); g.setStrokeColor(k == 0 ? c.highCase : c.casing); g.setLineWidth((Self.width(k, z) + (z >= 15 ? 1.6 : 1))); g.strokePath() }
+            for k in order { g.addPath(set[k]); g.setStrokeColor(col[k]); g.setLineWidth(Self.width(k, z)); g.strokePath() }
         }
     }
-    private func at(_ p: GeoPoint) -> CGPoint { point(for: MKMapPoint(p.coordinate)) }
 }
 
 final class LabelAnnotation: NSObject, MKAnnotation {
