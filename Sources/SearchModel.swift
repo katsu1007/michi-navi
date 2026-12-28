@@ -49,6 +49,7 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
     @Published private(set) var busy = false
     @Published private(set) var message: String?
     @Published private(set) var recent: [Place] = []
+    @Published private(set) var words: [String] = []
 
     var center: CLLocationCoordinate2D? {
         didSet {
@@ -68,6 +69,7 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
         completer.delegate = self
         completer.resultTypes = [.address, .pointOfInterest, .query]
         if let d = UserDefaults.standard.data(forKey: "recent"), let r = try? JSONDecoder().decode([Place].self, from: d) { recent = r }
+        words = UserDefaults.standard.stringArray(forKey: "words") ?? []
     }
 
     private func changed() {
@@ -91,9 +93,11 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
 
     /// 1つに決まればその場所を返す。いくつもある時は results に並べる
     func pick(_ h: MKLocalSearchCompletion) async -> Place? {
-        await run(MKLocalSearch(request: MKLocalSearch.Request(completion: h)), direct: true)
+        remember(word: h.title)
+        return await run(MKLocalSearch(request: MKLocalSearch.Request(completion: h)), direct: true)
     }
     func submit() async -> Place? {
+        remember(word: text)
         let r = MKLocalSearch.Request()
         r.naturalLanguageQuery = text
         if let c = center { r.region = MKCoordinateRegion(center: c, latitudinalMeters: 60_000, longitudinalMeters: 60_000) }
@@ -134,9 +138,19 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
     func remember(_ p: Place) {
         recent.removeAll { $0.id == p.id }
         recent.insert(p, at: 0)
-        recent = Array(recent.prefix(20))
+        recent = Array(recent.prefix(50))
         save()
     }
+    private func remember(word w: String) {
+        let w = w.trimmingCharacters(in: .whitespaces)
+        guard !w.isEmpty else { return }
+        words.removeAll { $0 == w }
+        words.insert(w, at: 0)
+        words = Array(words.prefix(30))
+        UserDefaults.standard.set(words, forKey: "words")
+    }
+    func forget(word w: String) { words.removeAll { $0 == w }; UserDefaults.standard.set(words, forKey: "words") }
+    func forgetAll() { recent = []; words = []; save(); UserDefaults.standard.set(words, forKey: "words") }
     func forget(_ p: Place) { recent.removeAll { $0.id == p.id }; save() }
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(recent), forKey: "recent") }
 }

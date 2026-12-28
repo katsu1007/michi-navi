@@ -71,6 +71,12 @@ ok(plan.ahead(of: 1200).count == 4 && abs(plan.ahead(of: 1200)[0].distance(to: a
 
 // 番地。答えは国交省の元の表（大矢青山町・大矢白山町の行）から
 ok(BanchiPoint(at: o, numbers: [69, 70, 74, 75, 76, 77]).label == "69・70・74〜77", "番地のまとめ方")
+ok(BanchiPoint(at: o, numbers: [33], branch: 5).label == "33-5", "枝番")
+if let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/chiban.bin")), let b = BanchiStore(data) {
+    let hit = b.points(south: 34.920485, west: 137.287692, north: 34.920906, east: 137.288270).map(\.label)
+    ok(hit.contains("85"), "樫山町85 \(hit)")
+    ok(b.points(south: 35.205, west: 137.59, north: 35.225, east: 137.61).allSatisfy { $0.numbers != [82] }, "位置のおかしい町は入れない")
+} else { ok(false, "土地の番号を読む") }
 ok(BanchiPoint(at: o, numbers: [1, 3, 5, 7, 9]).label == "1・3・5 ほか", "長い時は ほか")
 if let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/banchi.bin")), let b = BanchiStore(data) {
     func near(_ la: Double, _ lo: Double) -> [Int] {

@@ -1,0 +1,61 @@
+import CoreLocation
+import SwiftUI
+
+/// 設定。端末に残る
+final class Prefs: ObservableObject {
+    @AppStorage("voice") var voice = true
+    @AppStorage("voiceRate") var voiceRate = 1.0
+    @AppStorage("avoidTolls") var avoidTolls = false
+    @AppStorage("avoidHighways") var avoidHighways = false
+    @AppStorage("northUp") var northUp = false
+    @AppStorage("banchi") var banchi = true
+    @AppStorage("traffic") var traffic = true
+    @AppStorage("photo") var photo = false
+    @AppStorage("weather") var weather = true
+    @AppStorage("look") var look = "auto"
+    @AppStorage("icon") var icon = "car"
+
+    var scheme: ColorScheme? { look == "light" ? .light : look == "dark" ? .dark : nil }
+}
+
+#if DEBUG
+enum DebugLog {
+    static func add(_ s: String) {
+        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("said.txt")
+        let st = UIApplication.shared.applicationState == .background ? "裏" : "表"
+        let old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""
+        try? (old + "\(st) \(s)\n").write(to: u, atomically: true, encoding: .utf8)
+    }
+}
+#endif
+
+/// 天気（Open-Meteo）。場所は約10kmに丸めて送る
+struct Weather: Equatable {
+    var temp: Int
+    var icon: String
+    var word: String
+
+    static func at(_ c: CLLocationCoordinate2D, _ when: Date) async -> Weather? {
+        struct Res: Decodable {
+            struct H: Decodable { let time: [Double]; let temperature_2m: [Double?]; let weather_code: [Int?]; let is_day: [Int?] }
+            let hourly: H
+        }
+        let s = String(format: "https://api.open-meteo.com/v1/forecast?latitude=%.1f&longitude=%.1f&hourly=temperature_2m,weather_code,is_day&timeformat=unixtime&forecast_days=2", c.latitude, c.longitude)
+        guard let u = URL(string: s), let (d, _) = try? await URLSession.shared.data(from: u),
+              let h = try? JSONDecoder().decode(Res.self, from: d).hourly,
+              let i = h.time.indices.min(by: { abs(h.time[$0] - when.timeIntervalSince1970) < abs(h.time[$1] - when.timeIntervalSince1970) }),
+              i < h.temperature_2m.count, i < h.weather_code.count, i < h.is_day.count,
+              let t = h.temperature_2m[i], let k = h.weather_code[i] else { return nil }
+        let day = h.is_day[i] != 0
+        let (icon, word): (String, String) = switch k {
+        case 0, 1: (day ? "sun.max.fill" : "moon.stars.fill", "晴れ")
+        case 2: (day ? "cloud.sun.fill" : "cloud.moon.fill", "晴れ時々くもり")
+        case 3: ("cloud.fill", "くもり")
+        case 45, 48: ("cloud.fog.fill", "霧")
+        case 71...77, 85, 86: ("cloud.snow.fill", "雪")
+        case 95...99: ("cloud.bolt.rain.fill", "雷雨")
+        default: ("cloud.rain.fill", "雨")
+        }
+        return Weather(temp: Int(t.rounded()), icon: icon, word: word)
+    }
+}

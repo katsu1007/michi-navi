@@ -35,7 +35,8 @@ struct Puck: Equatable {
 
 @MainActor
 final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
-    enum Phase { case browse, choose, guide }
+    /// place＝行き先が合っているか確かめる画面
+    enum Phase { case browse, place, choose, guide }
 
     @Published private(set) var phase: Phase = .browse
     @Published private(set) var puck: Puck?
@@ -49,14 +50,13 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var arrival: Date?
     @Published private(set) var denied = false
     @Published var follow = true
-    @Published var northUp = false
-    @Published var voiceOn: Bool { didSet { voice.on = voiceOn; if !voiceOn { voice.stop() }; UserDefaults.standard.set(voiceOn, forKey: "voice") } }
-    @Published var avoidTolls: Bool { didSet { UserDefaults.standard.set(avoidTolls, forKey: "avoidTolls"); if phase == .choose, let t = target { choose(t) } } }
+    @Published private(set) var rough = false
+    @Published private(set) var weatherHere: Weather?
+    @Published private(set) var weatherThere: Weather?
 
-    @Published var banchiOn: Bool { didSet { UserDefaults.standard.set(banchiOn, forKey: "banchi") } }
-
+    let prefs: Prefs
     let search = SearchModel()
-    private let voice = Voice()
+    private let voice: Voice
     private let manager = CLLocationManager()
     private var last: CLLocation?
     private var tracker: GuidanceTracker?
@@ -69,12 +69,10 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var noticeTicket = 0
 
     override init() {
-        let d = UserDefaults.standard
-        voiceOn = d.object(forKey: "voice") as? Bool ?? true
-        avoidTolls = d.bool(forKey: "avoidTolls")
-        banchiOn = d.object(forKey: "banchi") as? Bool ?? true
+        let p = Prefs()
+        prefs = p
+        voice = Voice(p)
         super.init()
-        voice.on = voiceOn
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.activityType = .automotiveNavigation
@@ -87,9 +85,10 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     // MARK: 現在地
 
     nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
-        let s = m.authorizationStatus
+        let s = m.authorizationStatus, r = m.accuracyAuthorization == .reducedAccuracy
         Task { @MainActor in
             self.denied = s == .denied || s == .restricted
+            self.rough = !self.denied && r
             if !self.denied { self.manager.startUpdatingLocation() }
         }
     }
@@ -100,8 +99,9 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func moved(_ l: CLLocation) {
-        guard l.horizontalAccuracy >= 0, l.horizontalAccuracy < 200, l.timestamp.timeIntervalSinceNow > -10 else { return }
+        guard l.horizontalAccuracy >= 0, l.horizontalAccuracy < (phase == .guide ? 200 : 20_000), l.timestamp.timeIntervalSinceNow > -10 else { return }
         last = l
+        weather(l)
         let v = max(0, l.speed)
         speedKmh = Int((v * 3.6).rounded())
         search.center = l.coordinate
@@ -127,9 +127,18 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // MARK: 行き先とルート
 
-    func choose(_ p: Place) {
+    /// 選んだ場所を見せて、合っているか確かめてもらう。ルートは裏で先に調べておく
+    func show(_ p: Place) {
+        search.remember(p)
         target = p
-        phase = .choose
+        phase = .place
+        load()
+    }
+    func openRoutes() { if phase == .place { phase = .choose } }
+    func backToPlace() { if phase == .choose { phase = .place } }
+
+    func load() {
+        guard let p = target else { return }
         follow = false
         choices = []
         chosen = nil
@@ -161,7 +170,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             var p = m.map { Place(MKMapItem(placemark: MKPlacemark(placemark: $0))) } ?? Place(name: "選んだ場所", address: "", lat: 0, lon: 0)
             p.lat = c.latitude
             p.lon = c.longitude
-            choose(p)
+            show(p)
         }
     }
 
@@ -171,18 +180,24 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         r.destination = MKMapItem(placemark: MKPlacemark(coordinate: to.coordinate))
         r.transportType = .automobile
         r.requestsAlternateRoutes = alternates
-        r.tollPreference = avoidTolls ? .avoid : .any
+        r.tollPreference = prefs.avoidTolls ? .avoid : .any
+        r.highwayPreference = prefs.avoidHighways ? .avoid : .any
         return try await MKDirections(request: r).calculate().routes.map(RouteChoice.init).filter { $0.plan.points.count > 1 }
     }
 
     func start() {
-        guard let r = route, let t = target else { return }
-        search.remember(t)
+        guard let r = route, target != nil else { return }
         search.clear()
         phase = .guide
         follow = true
         use(r)
         UIApplication.shared.isIdleTimerDisabled = true
+        // 別のアプリを開いても、画面を消しても案内を続ける（LiveContainer も location と audio を持っている）
+        manager.allowsBackgroundLocationUpdates = true
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.showsBackgroundLocationIndicator = true
+        weatherThere = nil
+        weatherAt = .distantPast
         voice.say("案内を始めます。実際の交通ルールに従って走ってください。")
         if let l = last { moved(l) }
     }
@@ -207,6 +222,25 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         follow = true
     }
 
+    func hush() { if !prefs.voice { voice.stop() } }
+
+    private var weatherAt = Date.distantPast
+    private func weather(_ l: CLLocation) {
+        guard prefs.weather else {
+            if weatherHere != nil || weatherThere != nil { weatherHere = nil; weatherThere = nil }
+            weatherAt = .distantPast
+            return
+        }
+        guard Date().timeIntervalSince(weatherAt) > 1200 else { return }
+        weatherAt = Date()
+        let goal = phase == .guide ? target : nil, when = arrival ?? Date()
+        Task {
+            // 取れなかった時は2分後にもう一度
+            if let w = await Weather.at(l.coordinate, Date()) { weatherHere = w } else { weatherAt = Date().addingTimeInterval(-1080) }
+            if let g = goal { let w = await Weather.at(g.coordinate, when); if phase == .guide, target == g { weatherThere = w } }
+        }
+    }
+
     func stop() { voice.stop(); finish(say: nil) }
 
     private func finish(say: String?) {
@@ -215,6 +249,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         guide = nil
         arrival = nil
         UIApplication.shared.isIdleTimerDisabled = false
+        manager.allowsBackgroundLocationUpdates = false
+        weatherThere = nil
         cancel()
         if let s = say { flash(s) }
     }
@@ -255,7 +291,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         r.source = MKMapItem(placemark: MKPlacemark(coordinate: l.coordinate))
         r.destination = MKMapItem(placemark: MKPlacemark(coordinate: t.coordinate))
         r.transportType = .automobile
-        r.tollPreference = avoidTolls ? .avoid : .any
+        r.tollPreference = prefs.avoidTolls ? .avoid : .any
+        r.highwayPreference = prefs.avoidHighways ? .avoid : .any
         Task {
             guard let e = try? await MKDirections(request: r).calculateETA(), phase == .guide, let g = guide, g.remaining > 500 else { return }
             // 違う道の時間が返る事があるので、距離が近い時だけ使う

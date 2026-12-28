@@ -1,0 +1,75 @@
+import SwiftUI
+
+struct SettingsSheet: View {
+    @EnvironmentObject var prefs: Prefs
+    @EnvironmentObject var search: SearchModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var asking = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("自分のしるし") {
+                    HStack(spacing: 8) {
+                        ForEach(PuckArt.all, id: \.id) { i in
+                            Button { prefs.icon = i.id } label: {
+                                VStack(spacing: 4) {
+                                    Image(uiImage: PuckArt.image(i.id))
+                                    Text(i.name).font(.footnote.weight(prefs.icon == i.id ? .bold : .regular))
+                                }
+                                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                                .background(prefs.icon == i.id ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(prefs.icon == i.id ? .isSelected : [])
+                        }
+                    }
+                }
+                Section("案内") {
+                    Toggle("声で案内する", isOn: $prefs.voice)
+                    Picker("声の速さ", selection: $prefs.voiceRate) {
+                        Text("ゆっくり").tag(0.85); Text("ふつう").tag(1.0); Text("速い").tag(1.12)
+                    }
+                    Toggle("有料道路を使わない", isOn: $prefs.avoidTolls)
+                    Toggle("高速道路を使わない", isOn: $prefs.avoidHighways)
+                    Toggle("いつも北を上にする", isOn: $prefs.northUp)
+                }
+                Section {
+                    Picker("画面の色", selection: $prefs.look) {
+                        Text("自動").tag("auto"); Text("明るい").tag("light"); Text("暗い").tag("dark")
+                    }
+                    Toggle("航空写真", isOn: $prefs.photo)
+                    Toggle("渋滞", isOn: $prefs.traffic)
+                    Toggle("番地（愛知県だけ）", isOn: $prefs.banchi)
+                    Toggle("天気", isOn: $prefs.weather)
+                } header: { Text("地図") } footer: {
+                    Text("番地は、地図を大きく拡大すると出ます。「33-5」の形は土地の番号で、家の住所と違うことがあります。「10〜13・25」の形は、近くの番地をまとめたものです。")
+                }
+                Section {
+                    Button("履歴をすべて消す", role: .destructive) { asking = true }
+                        .disabled(search.recent.isEmpty && search.words.isEmpty)
+                        .confirmationDialog("検索した言葉と、見た場所の履歴を消します。", isPresented: $asking, titleVisibility: .visible) {
+                            Button("すべて消す", role: .destructive) { search.forgetAll() }
+                        }
+                }
+                Section("地図のデータについて") {
+                    Text("""
+                    土地の番号：「登記所備付地図データ」（法務省）を（一社）社会基盤情報流通推進協議会が変換したデータ（CC BY 4.0・2026年）を加工して作成
+                    https://www.geospatial.jp/ckan/organization/moj-mapdata
+
+                    まとめた番地：「街区レベル位置参照情報」国土交通省（2025年・23_2025.csv）を加工して作成
+
+                    天気：Open-Meteo.com（CC BY 4.0）。現在地と行き先を約10kmに丸めて送ります。
+                    """)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    LabeledContent("バージョン", value: "\(info("CFBundleShortVersionString"))（\(info("CFBundleVersion"))）")
+                }
+            }
+            .navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } } }
+        }
+        .preferredColorScheme(prefs.scheme)
+    }
+    private func info(_ k: String) -> String { Bundle.main.object(forInfoDictionaryKey: k) as? String ?? "-" }
+}

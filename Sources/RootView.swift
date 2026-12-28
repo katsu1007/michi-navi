@@ -19,34 +19,41 @@ extension TurnKind {
 
 struct RootView: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var search: SearchModel
     @State private var searching = false
+    @State private var setting = false
     @State private var topH: CGFloat = 0
     @State private var bottomH: CGFloat = 0
 
     var body: some View {
         ZStack {
-            MapView(nav: nav, search: search, insets: UIEdgeInsets(top: topH, left: 8, bottom: bottomH, right: 8))
+            MapView(nav: nav, search: search, prefs: prefs, insets: UIEdgeInsets(top: topH, left: 8, bottom: bottomH, right: 8))
                 .ignoresSafeArea()
             VStack(spacing: 8) {
                 VStack(spacing: 8) {
                     if nav.phase == .guide { GuideCard() }
                     if nav.denied {
                         Notice("現在地を使えません。設定アプリで、位置情報を許可してください。")
-                    } else if let n = nav.notice, nav.phase != .choose {
+                    } else if nav.rough {
+                        Notice("だいたいの場所しか届いていません。設定アプリで、このアプリ（LiveContainer で使う時は LiveContainer）の「位置情報」を開き、「正確な位置情報」をオンにしてください。")
+                    }
+                    if let n = nav.notice, nav.phase == .browse || nav.phase == .guide {
                         Notice(n)
                     }
                 }
                 .background(HeightReader(value: $topH))
+                if nav.phase == .browse || nav.phase == .guide { HStack { Spacer(); WeatherChip() } }
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom) {
-                    if nav.phase != .choose { SpeedView().padding(.bottom, 24) }   // 下に Apple の印と法律の字が出る
+                    if nav.phase == .browse || nav.phase == .guide { SpeedView().padding(.bottom, 24) }   // 下に Apple の印と法律の字が出る
                     Spacer()
-                    if nav.phase != .choose { SideButtons() }
+                    if nav.phase == .browse || nav.phase == .guide { SideButtons() }
                 }
                 Group {
                     switch nav.phase {
-                    case .browse: BrowseBar(searching: $searching)
+                    case .browse: BrowseBar(searching: $searching, setting: $setting)
+                    case .place: PlacePanel()
                     case .choose: ChoosePanel()
                     case .guide: GuideBar()
                     }
@@ -57,6 +64,9 @@ struct RootView: View {
             .padding(.vertical, 6)
         }
         .sheet(isPresented: $searching) { SearchSheet() }
+        .sheet(isPresented: $setting) { SettingsSheet() }
+        .preferredColorScheme(prefs.scheme)
+        .onChange(of: prefs.voice) { nav.hush() }
         #if DEBUG
         .task { await demo() }
         #endif
@@ -71,10 +81,13 @@ struct RootView: View {
             search.text = q
             searching = true
         }
+        if e["DEMO_SET"] != nil { setting = true }
         if let t = e["DEMO_TO"]?.split(separator: ",").compactMap({ Double($0) }), t.count == 2 {
             while nav.puck == nil { try? await Task.sleep(for: .seconds(1)) }
-            nav.choose(Place(name: "名古屋駅", address: "愛知県名古屋市", lat: t[0], lon: t[1]))
-            try? await Task.sleep(for: .seconds(14))
+            nav.show(Place(name: "名古屋駅", address: "愛知県名古屋市", lat: t[0], lon: t[1]))
+            try? await Task.sleep(for: .seconds(10))
+            nav.openRoutes()
+            try? await Task.sleep(for: .seconds(8))
             if e["DEMO_GO"] != nil { nav.start() }
         }
     }
@@ -107,6 +120,7 @@ private struct Notice: View {
 
 private struct GuideCard: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let g = nav.guide {
@@ -144,6 +158,7 @@ private struct GuideCard: View {
 
 private struct GuideBar: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     var body: some View {
         HStack(spacing: 0) {
             if let g = nav.guide, let a = nav.arrival {
@@ -172,6 +187,7 @@ private struct GuideBar: View {
 
 private struct SpeedView: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     var body: some View {
         VStack(spacing: -2) {
             Text("\(nav.speedKmh)").font(.title.bold()).monospacedDigit()
@@ -185,13 +201,11 @@ private struct SpeedView: View {
 
 private struct SideButtons: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     var body: some View {
         VStack(spacing: 10) {
-            round(nav.voiceOn ? "speaker.wave.2.fill" : "speaker.slash.fill", nav.voiceOn ? "声の案内を消す" : "声の案内を出す") { nav.voiceOn.toggle() }
-            if nav.phase == .browse {
-                round(nav.banchiOn ? "number.circle.fill" : "number.circle", nav.banchiOn ? "番地を消す" : "番地を出す") { nav.banchiOn.toggle() }
-            }
-            round(nav.northUp ? "n.circle" : "location.north.line.fill", nav.northUp ? "進む向きを上にする" : "北を上にする") { nav.northUp.toggle(); nav.follow = true }
+            round(prefs.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", prefs.voice ? "声の案内を消す" : "声の案内を出す") { prefs.voice.toggle() }
+            round(prefs.northUp ? "n.circle" : "location.north.line.fill", prefs.northUp ? "進む向きを上にする" : "北を上にする") { prefs.northUp.toggle(); nav.follow = true }
             round(nav.follow ? "location.fill" : "location", "現在地に戻る") { nav.follow = true }
         }
     }
@@ -209,10 +223,13 @@ private struct SideButtons: View {
 
 private struct BrowseBar: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var search: SearchModel
     @Binding var searching: Bool
+    @Binding var setting: Bool
     var body: some View {
         VStack(spacing: 10) {
+            HStack(spacing: 8) {
             HStack {
                 Button { searching = true } label: {
                     HStack {
@@ -230,6 +247,12 @@ private struct BrowseBar: View {
             }
             .padding(.horizontal, 16)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                Button { setting = true } label: {
+                    Image(systemName: "gearshape.fill").font(.title3).frame(width: 52, height: 52)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                }
+                .tint(.primary).accessibilityLabel("設定")
+            }
             ScrollView(.horizontal, showsIndicators: false) { CategoryRow() }
         }
     }
@@ -253,6 +276,7 @@ private struct CategoryRow: View {
 
 struct SearchSheet: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var search: SearchModel
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Bool
@@ -266,15 +290,19 @@ struct SearchSheet: View {
                     ForEach(search.results) { p in row(p, "mappin.circle.fill") }
                 } else if search.text.isEmpty {
                     if !search.recent.isEmpty {
-                        Section("最近の行き先") {
+                        Section("最近見た場所") {
                             ForEach(search.recent) { p in
                                 row(p, "clock").swipeActions { Button("消す", role: .destructive) { search.forget(p) } }
                             }
                         }
                     }
-                    Section("番地について") {
-                        Text("地図を大きく拡大すると、番地が出ます（愛知県だけ）。近くの番地をまとめて出すので、建物の位置とは少しずれます。\n出典：「街区レベル位置参照情報」国土交通省（2025年・23_2025.csv）を加工して作成")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    if !search.words.isEmpty {
+                        Section("検索した言葉") {
+                            ForEach(search.words, id: \.self) { w in
+                                Button { search.text = w } label: { line("clock.arrow.circlepath", AttributedString(w), "", nil) }
+                                    .swipeActions { Button("消す", role: .destructive) { search.forget(word: w) } }
+                            }
+                        }
                     }
                 } else {
                     ForEach(search.hints, id: \.self) { h in
@@ -310,7 +338,7 @@ struct SearchSheet: View {
         .onAppear { focus = search.results.isEmpty }
     }
 
-    private func go(_ p: Place) { dismiss(); nav.choose(p) }
+    private func go(_ p: Place) { dismiss(); nav.show(p) }
 
     private func row(_ p: Place, _ icon: String) -> some View {
         let d = nav.puck.map { GeoPoint($0.coordinate).distance(to: GeoPoint(p.coordinate)) }
@@ -339,10 +367,82 @@ struct SearchSheet: View {
     }
 }
 
+private struct WeatherChip: View {
+    @EnvironmentObject var nav: NavModel
+    var body: some View {
+        if let h = nav.weatherHere {
+            VStack(spacing: 4) {
+                one(h, "今いる所")
+                if nav.phase == .guide, let t = nav.weatherThere {
+                    Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
+                    one(t, "着くころの行き先")
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+    private func one(_ w: Weather, _ at: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: w.icon).symbolRenderingMode(.multicolor)
+            Text("\(w.temp)°").font(.headline).monospacedDigit()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(at)の天気は\(w.word)、\(w.temp)度")
+    }
+}
+
+// MARK: 行き先を確かめる
+
+private struct PlacePanel: View {
+    @EnvironmentObject var nav: NavModel
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("行き先はここで合っていますか").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text(nav.target?.name ?? "").font(.title2.bold()).lineLimit(2)
+                    if let a = nav.target?.address, !a.isEmpty { Text(a).font(.body).textSelection(.enabled) }
+                }
+                Spacer()
+                Button { nav.cancel() } label: { Image(systemName: "xmark.circle.fill").font(.title).frame(width: 44, height: 44) }
+                    .tint(.secondary).accessibilityLabel("やめる")
+            }
+            if nav.loading {
+                HStack { ProgressView(); Text("ルートを調べています") }
+            } else if let r = nav.route {
+                Text("約\(minutes(r.time))・\(NavText.shown(r.distance))\(r.tolls ? "・有料道路あり" : "")").font(.headline).monospacedDigit()
+            } else if let n = nav.notice {
+                HStack { Text(n); Spacer(); Button("もう一度") { nav.load() }.buttonStyle(.bordered) }
+            }
+            HStack(spacing: 10) {
+                Button { nav.openRoutes() } label: { Text("ルートを選ぶ").font(.headline).frame(maxWidth: .infinity).frame(height: 44) }
+                    .buttonStyle(.bordered).disabled(nav.choices.isEmpty)
+                Button { nav.start() } label: { Text("出発").font(.title3.bold()).frame(maxWidth: .infinity).frame(height: 44) }
+                    .buttonStyle(.borderedProminent).disabled(nav.route == nil)
+            }
+            Button {
+                // 開き方は Yahoo! が公開している決まり（map.yahoo.co.jp/blog/archives/20220218_map_urlspec.html）
+                if let t = nav.target, let u = URL(string: String(format: "https://map.yahoo.co.jp/place?lat=%.6f&lon=%.6f&zoom=19", t.lat, t.lon)) { openURL(u) }
+            } label: { Label("Yahoo!マップで開く", systemImage: "arrow.up.right.square").frame(height: 36) }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+    }
+}
+
+private func minutes(_ t: TimeInterval) -> String {
+    let m = max(1, Int((t / 60).rounded()))
+    return m >= 60 ? "\(m / 60)時間\(m % 60)分" : "\(m)分"
+}
+
 // MARK: ルートを選ぶ
 
 private struct ChoosePanel: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var prefs: Prefs
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
@@ -351,22 +451,21 @@ private struct ChoosePanel: View {
                     if let a = nav.target?.address, !a.isEmpty { Text(a).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                Button { nav.cancel() } label: { Image(systemName: "xmark.circle.fill").font(.title).frame(width: 44, height: 44) }
-                    .tint(.secondary).accessibilityLabel("やめる")
+                Button { nav.backToPlace() } label: { Label("戻る", systemImage: "chevron.left").frame(height: 44) }
             }
             if nav.loading { HStack { ProgressView(); Text("ルートを調べています") }.frame(height: 60) }
             if let n = nav.notice {
                 HStack {
                     Text(n)
                     Spacer()
-                    Button("もう一度") { if let t = nav.target { nav.choose(t) } }.buttonStyle(.bordered)
+                    Button("もう一度") { nav.load() }.buttonStyle(.bordered)
                 }
             }
             ForEach(nav.choices) { c in
                 Button { nav.chosen = c.id } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(time(c.time)).font(.title3.bold())
+                            Text(minutes(c.time)).font(.title3.bold())
                             Text(c.name).font(.subheadline).foregroundStyle(Color.secondary).lineLimit(1)
                         }
                         Spacer()
@@ -382,18 +481,15 @@ private struct ChoosePanel: View {
                 .tint(.primary)
                 .accessibilityAddTraits(nav.chosen == c.id ? .isSelected : [])
             }
-            Toggle("有料道路を使わない", isOn: $nav.avoidTolls)
+            Toggle("有料道路を使わない", isOn: $prefs.avoidTolls)
+                .onChange(of: prefs.avoidTolls) { nav.load() }
             Button { nav.start() } label: {
-                Text("案内を始める").font(.title3.bold()).frame(maxWidth: .infinity).frame(height: 52)
+                Text("出発").font(.title3.bold()).frame(maxWidth: .infinity).frame(height: 52)
             }
             .buttonStyle(.borderedProminent)
             .disabled(nav.route == nil)
         }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-    }
-    private func time(_ t: TimeInterval) -> String {
-        let m = max(1, Int((t / 60).rounded()))
-        return m >= 60 ? "\(m / 60)時間\(m % 60)分" : "\(m)分"
     }
 }

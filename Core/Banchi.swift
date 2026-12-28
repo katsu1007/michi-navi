@@ -3,9 +3,11 @@ import Foundation
 struct BanchiPoint: Equatable {
     var at: GeoPoint
     var numbers: [Int]
+    var branch = 0   // 枝番（0＝無し）
 
     /// 続いた番号は「74〜96」にまとめる。長くなる時は途中で「ほか」
     var label: String {
+        if branch > 0, let n = numbers.first { return "\(n)-\(branch)" }
         var parts: [String] = []
         var i = 0
         while i < numbers.count {
@@ -18,7 +20,7 @@ struct BanchiPoint: Equatable {
     }
 }
 
-/// 番地の点（Resources/banchi.bin。作り方と形は tools/make-banchi.py）
+/// 番号の点（Resources/chiban.bin＝土地ごと、banchi.bin＝街区ごと。作り方と形は tools/make-numbers.py）
 final class BanchiStore {
     private let d: Data
     private var cells: [Int64: (start: Int, count: Int)] = [:]
@@ -49,7 +51,7 @@ final class BanchiStore {
                     let n = u16(o + 4)
                     let p = GeoPoint(lat: Double(a * 10_000 + u16(o)) / 1e6, lon: Double(b * 10_000 + u16(o + 2)) / 1e6)
                     if p.lat >= south, p.lat <= north, p.lon >= west, p.lon <= east, o + 8 + n * 4 <= d.count {
-                        out.append(BanchiPoint(at: p, numbers: (0..<n).map { u32(o + 8 + $0 * 4) }))
+                        out.append(BanchiPoint(at: p, numbers: (0..<n).map { u32(o + 8 + $0 * 4) }, branch: u16(o + 6)))
                         if out.count >= limit { return out }
                     }
                     o += 8 + n * 4

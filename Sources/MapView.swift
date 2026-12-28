@@ -36,26 +36,10 @@ final class BanchiView: MKAnnotationView {
 }
 final class RouteLine: MKPolyline { var main = true; var casing = false }
 
-/// 上から見た車のしるし
-enum PuckArt {
-    static let image: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 44, height: 64)).image { c in
-        let g = c.cgContext
-        func box(_ r: CGRect, _ k: CGFloat, _ color: UIColor) { color.setFill(); UIBezierPath(roundedRect: r, cornerRadius: k).fill() }
-        g.setShadow(offset: CGSize(width: 0, height: 1), blur: 4, color: UIColor.black.withAlphaComponent(0.45).cgColor)
-        box(CGRect(x: 7, y: 4, width: 30, height: 56), 11, .white)
-        g.setShadow(offset: .zero, blur: 0, color: nil)
-        box(CGRect(x: 9.5, y: 6.5, width: 25, height: 51), 9, UIColor(red: 0.95, green: 0.45, blue: 0.16, alpha: 1))
-        let glass = UIColor(red: 0.10, green: 0.17, blue: 0.24, alpha: 1)
-        box(CGRect(x: 12, y: 19, width: 20, height: 10), 4, glass)
-        box(CGRect(x: 13, y: 45, width: 18, height: 6), 3, glass)
-        box(CGRect(x: 11.5, y: 8.5, width: 6, height: 4), 2, UIColor(red: 1, green: 0.95, blue: 0.7, alpha: 1))
-        box(CGRect(x: 26.5, y: 8.5, width: 6, height: 4), 2, UIColor(red: 1, green: 0.95, blue: 0.7, alpha: 1))
-    }
-}
-
 struct MapView: UIViewRepresentable {
     @ObservedObject var nav: NavModel
     @ObservedObject var search: SearchModel
+    @ObservedObject var prefs: Prefs
     var insets: UIEdgeInsets
 
     func makeCoordinator() -> Coordinator { Coordinator(nav) }
@@ -63,9 +47,6 @@ struct MapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let m = MKMapView()
         m.delegate = context.coordinator
-        let c = MKStandardMapConfiguration(elevationStyle: .flat)
-        c.showsTraffic = true
-        m.preferredConfiguration = c
         m.showsCompass = false
         m.showsUserLocation = false
         m.isPitchEnabled = true
@@ -101,16 +82,39 @@ struct MapView: UIViewRepresentable {
         private var places: [ObjectIdentifier: Place] = [:]
         private var back: Task<Void, Never>?
         private var numbers: [BanchiAnnotation] = []
-        private lazy var store: BanchiStore? = Bundle.main.url(forResource: "banchi", withExtension: "bin")
-            .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(BanchiStore.init)
+        private static func load(_ n: String) -> BanchiStore? {
+            Bundle.main.url(forResource: n, withExtension: "bin").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(BanchiStore.init)
+        }
+        private lazy var blocks = Self.load("banchi")
+        private lazy var lots = Self.load("chiban")
+        private var style = ""
+        private var icon = ""
 
         init(_ n: NavModel) { nav = n }
 
         func sync(_ m: MKMapView, _ results: [Place], _ insets: UIEdgeInsets) {
+            lookSync(m)
             pinsSync(m, results, insets)
             linesSync(m, insets)
             puckSync(m)
-            if nav.banchiOn != numbersOn || nav.phase != numbersPhase { numbersSync(m) }
+            if nav.prefs.banchi != numbersOn || nav.phase != numbersPhase { numbersSync(m) }
+        }
+
+        private func lookSync(_ m: MKMapView) {
+            let p = nav.prefs
+            let s = "\(p.photo)|\(p.traffic)"
+            if s != style {
+                style = s
+                if p.photo {
+                    let c = MKHybridMapConfiguration(elevationStyle: .flat); c.showsTraffic = p.traffic; m.preferredConfiguration = c
+                } else {
+                    let c = MKStandardMapConfiguration(elevationStyle: .flat); c.showsTraffic = p.traffic; m.preferredConfiguration = c
+                }
+            }
+            if p.icon != icon {
+                icon = p.icon
+                m.view(for: puck)?.image = PuckArt.image(icon)
+            }
         }
 
         private var numbersOn = false
@@ -118,14 +122,19 @@ struct MapView: UIViewRepresentable {
 
         /// ぐっと拡大した時だけ番地を出す。走っている間は、自分で地図を触った時と、着く手前だけ
         private func numbersSync(_ m: MKMapView) {
-            numbersOn = nav.banchiOn
+            numbersOn = nav.prefs.banchi
             numbersPhase = nav.phase
             let driving = nav.phase == .guide && nav.follow && (nav.guide?.remaining ?? .infinity) > 400
             var want: [BanchiPoint] = []
-            if nav.banchiOn, !driving, m.camera.centerCoordinateDistance < 1100 {
+            let far = m.camera.centerCoordinateDistance
+            if nav.prefs.banchi, !driving, far < 1100 {
                 let r = m.region
-                want = store?.points(south: r.center.latitude - r.span.latitudeDelta / 2, west: r.center.longitude - r.span.longitudeDelta / 2,
-                                     north: r.center.latitude + r.span.latitudeDelta / 2, east: r.center.longitude + r.span.longitudeDelta / 2) ?? []
+                func find(_ s: BanchiStore?) -> [BanchiPoint] {
+                    s?.points(south: r.center.latitude - r.span.latitudeDelta / 2, west: r.center.longitude - r.span.longitudeDelta / 2,
+                              north: r.center.latitude + r.span.latitudeDelta / 2, east: r.center.longitude + r.span.longitudeDelta / 2, limit: 700) ?? []
+                }
+                // 土地ごとの番号は細かいので、もう少し近づいてから
+                want = (far < 600 ? find(lots) : []) + find(blocks)
             }
             func key(_ c: CLLocationCoordinate2D) -> String { String(format: "%.6f,%.6f", c.latitude, c.longitude) }
             let keep = Set(want.map { key($0.at.coordinate) })
@@ -140,21 +149,22 @@ struct MapView: UIViewRepresentable {
         func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { numbersSync(m) }
 
         private func puckSync(_ m: MKMapView) {
-            guard let p = nav.puck else { return }
+            guard let p = nav.puck, UIApplication.shared.applicationState != .background else { return }
             let guide = nav.phase == .guide
             let first = shownPuck == nil
-            let changed = p != shownPuck || nav.follow != wasFollow || nav.northUp != wasNorth || guide != wasGuide
+            let changed = p != shownPuck || nav.follow != wasFollow || nav.prefs.northUp != wasNorth || guide != wasGuide
             guard changed else { return }
-            let entering = first || (nav.follow && !wasFollow) || guide != wasGuide || nav.northUp != wasNorth
-            shownPuck = p; wasFollow = nav.follow; wasNorth = nav.northUp; wasGuide = guide
+            let entering = first || (nav.follow && !wasFollow) || guide != wasGuide || nav.prefs.northUp != wasNorth
+            shownPuck = p; wasFollow = nav.follow; wasNorth = nav.prefs.northUp; wasGuide = guide
             if first { puck.coordinate = p.coordinate; m.addAnnotation(puck) }
 
-            let heading = nav.northUp ? 0 : p.heading
+            let northUp = nav.prefs.northUp
+            let heading = northUp ? 0 : p.heading
             var cam: MKMapCamera?
             if nav.follow {
                 // 速いほど遠くまで見せる
                 let far = guide ? 700 + Double(min(nav.speedKmh, 100)) * 14 : 2200
-                let pitch: CGFloat = guide && !nav.northUp ? 50 : 0
+                let pitch: CGFloat = guide && !northUp ? 50 : 0
                 // 自分が画面の下寄りに来るように、見る場所を少し前へ
                 let a = heading * .pi / 180, d = far * (guide ? 0.16 : 0)
                 let k = 6_371_000.0 * Double.pi / 180
@@ -197,7 +207,7 @@ struct MapView: UIViewRepresentable {
                 m.addOverlay(b, level: .aboveRoads)
             }
             if nav.phase == .choose { for c in nav.choices where c.id != r?.id { add(c.plan.points, main: false) } }
-            if let r { add(nav.phase == .guide ? r.plan.ahead(of: nav.guide?.along ?? 0) : r.plan.points, main: true) }
+            if nav.phase != .place, let r { add(nav.phase == .guide ? r.plan.ahead(of: nav.guide?.along ?? 0) : r.plan.points, main: true) }
             m.removeOverlays(old)
             if nav.phase == .choose, fresh, let r {
                 let c = r.plan.points.map(\.coordinate)
@@ -209,7 +219,11 @@ struct MapView: UIViewRepresentable {
         private func pinsSync(_ m: MKMapView, _ results: [Place], _ insets: UIEdgeInsets) {
             let list = nav.target.map { [$0] } ?? results
             let key = list.map(\.id).joined()
-            guard key != pinKey else { return }
+            defer { lastPhase = nav.phase }
+            if key == pinKey {
+                if let t = nav.target, nav.phase == .place, lastPhase == .choose { focus(m, t) }
+                return
+            }
             pinKey = key
             m.removeAnnotations(pins)
             places = [:]
@@ -225,9 +239,13 @@ struct MapView: UIViewRepresentable {
                 nav.follow = false
                 wasFollow = false
                 m.showAnnotations(pins, animated: true)
-            } else if let t = nav.target, nav.phase == .choose {
-                m.setRegion(MKCoordinateRegion(center: t.coordinate, latitudinalMeters: 1500, longitudinalMeters: 1500), animated: true)
-            }
+            } else if let t = nav.target, nav.phase == .place { focus(m, t) }
+        }
+
+        private var lastPhase = NavModel.Phase.browse
+        /// 建物が見分けられるくらい近づける
+        private func focus(_ m: MKMapView, _ t: Place) {
+            m.setCamera(MKMapCamera(lookingAtCenter: t.coordinate, fromDistance: 550, pitch: 0, heading: 0), animated: true)
         }
 
         // MARK: 指で触った時
@@ -258,13 +276,13 @@ struct MapView: UIViewRepresentable {
 
         func mapView(_ m: MKMapView, didSelect v: MKAnnotationView) {
             guard nav.phase == .browse, let a = v.annotation, let p = places[ObjectIdentifier(a)] else { return }
-            Task { @MainActor in self.nav.choose(p) }
+            Task { @MainActor in self.nav.show(p) }
         }
 
         func mapView(_ m: MKMapView, viewFor a: MKAnnotation) -> MKAnnotationView? {
             if a is PuckAnnotation {
                 let v = MKAnnotationView(annotation: a, reuseIdentifier: "puck")
-                v.image = PuckArt.image
+                v.image = PuckArt.image(nav.prefs.icon)
                 v.displayPriority = .required
                 v.zPriority = .max
                 v.isEnabled = false

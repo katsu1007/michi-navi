@@ -8,6 +8,7 @@ struct MichiNaviApp: App {
             RootView()
                 .environmentObject(nav)
                 .environmentObject(nav.search)
+                .environmentObject(nav.prefs)
                 .environment(\.locale, Locale(identifier: "ja_JP"))
         }
     }

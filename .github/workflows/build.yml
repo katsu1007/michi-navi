@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [Core/**, Sources/**, Tests/**, Resources/**, project.yml, .github/workflows/build.yml]
+    paths: [Core/**, Sources/**, Tests/**, Resources/**, project.yml, tools/shots.sh, .github/workflows/build.yml]
 permissions:
   contents: write
 concurrency: { group: build, cancel-in-progress: true }
@@ -15,45 +15,35 @@ jobs:
       - uses: actions/checkout@v4
       - name: 案内の計算のテスト
         run: swiftc Core/*.swift Tests/main.swift -o t && ./t
+  # Mac の時間は無料の分が限られる。コミットの文に [画面] で画面を撮る、[IPA] で配るファイルを作る（かつが「作って」と言った時だけ）
   app:
     needs: test
+    if: contains(github.event.head_commit.message, '[画面]')
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 15
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && xcodegen generate
-      - name: IPA
+      - name: 組み立てて画面を撮る
+        run: sh tools/shots.sh
+      - name: 画面を置く
+        if: always()
         run: |
+          gh release delete shots -y --cleanup-tag || true
+          ls shots/* && gh release create shots shots/* --prerelease --title "画面の確かめ" --notes "自動"
+  ipa:
+    needs: test
+    if: contains(github.event.head_commit.message, '[IPA]')
+    runs-on: macos-15
+    timeout-minutes: 15
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - run: |
           xcodebuild -project MichiNavi.xcodeproj -target MichiNavi -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build -quiet
           mkdir Payload && cp -R build/Release-iphoneos/MichiNavi.app Payload/ && zip -qr MichiNavi.ipa Payload
           gh release delete ipa-latest -y --cleanup-tag || true
           gh release create ipa-latest MichiNavi.ipa --title "みちナビ 最新版" --notes "自動で作った物"
-      # Mac の時間は無料の分が限られるので、コミットの文に [画面] がある時だけ撮る
-      - name: 画面を撮る
-        if: contains(github.event.head_commit.message, '[画面]') || github.event_name == 'workflow_dispatch'
-        run: |
-          xcodebuild -project MichiNavi.xcodeproj -target MichiNavi -configuration Debug -sdk iphonesimulator ONLY_ACTIVE_ARCH=YES build -quiet
-          ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl boot $ID; xcrun simctl bootstatus $ID >/dev/null
-          xcrun simctl install $ID build/Debug-iphonesimulator/MichiNavi.app
-          xcrun simctl privacy $ID grant location com.katsu.michinavi
-          xcrun simctl location $ID set 35.2510,136.8130
-          A="com.katsu.michinavi -AppleLanguages (ja) -AppleLocale ja_JP"
-          mkdir shots
-          shot() { xcrun simctl io $ID screenshot shots/$1.png; }
-          xcrun simctl launch $ID $A; sleep 15; shot 1-home
-          SIMCTL_CHILD_DEMO_AT=35.2160,136.7905,700 xcrun simctl launch --terminate-running-process $ID $A; sleep 14; shot 1b-banchi
-          SIMCTL_CHILD_DEMO_SEARCH=名古屋 xcrun simctl launch --terminate-running-process $ID $A; sleep 13; shot 2-search
-          SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1 xcrun simctl launch --terminate-running-process $ID $A; sleep 12; shot 3-choose
-          sleep 8
-          xcrun simctl location $ID start --speed=14 --interval=1 35.25088,136.81300 35.25090,136.81343 35.24964,136.81338 35.24970,136.82158 35.25117,136.82627 35.24869,136.82762
-          sleep 12; shot 4-guide; sleep 20; shot 5-guide
-          xcrun simctl ui $ID appearance dark; sleep 6; shot 6-dark
-          ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちていない"
-      - name: 画面を置く
-        if: contains(github.event.head_commit.message, '[画面]') || github.event_name == 'workflow_dispatch'
-        run: |
-          gh release delete shots -y --cleanup-tag || true
-          ls shots/*.png && gh release create shots shots/*.png --prerelease --title "画面の確かめ" --notes "自動"
