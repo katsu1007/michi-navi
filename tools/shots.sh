@@ -23,5 +23,6 @@ xcrun simctl launch $ID com.apple.Preferences; sleep 55; shot 7-other-app
 cp "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" shots/said.txt || echo "声の記録なし"
 xcrun simctl openurl $ID "https://map.yahoo.co.jp/place?lat=34.983500&lon=137.169500&zoom=19"; sleep 15; shot 8-yahoo
 sleep 1; xcrun simctl launch $ID $B; sleep 4; shot 9-back
-xcrun simctl terminate $ID $B; SIMCTL_CHILD_DEMO_SEARCH= run; sleep 6; shot 10-history
+SIMCTL_CHILD_DEMO_HIST=1 run; sleep 9; shot 10-history
+SIMCTL_CHILD_DEMO_METER=1 run; sleep 6; shot 11-meter
 ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"

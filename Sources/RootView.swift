@@ -23,6 +23,8 @@ struct RootView: View {
     @EnvironmentObject var search: SearchModel
     @State private var searching = false
     @State private var setting = false
+    @State private var history = false
+    @State private var meter = false
     @State private var topH: CGFloat = 0
     @State private var bottomH: CGFloat = 0
 
@@ -30,6 +32,7 @@ struct RootView: View {
         ZStack {
             MapView(nav: nav, search: search, prefs: prefs, insets: UIEdgeInsets(top: topH, left: 8, bottom: bottomH, right: 8))
                 .ignoresSafeArea()
+            if meter, nav.phase == .browse || nav.phase == .guide { MeterView() }
             VStack(spacing: 8) {
                 VStack(spacing: 8) {
                     if nav.phase == .guide { GuideCard() }
@@ -46,16 +49,19 @@ struct RootView: View {
                 if nav.phase == .browse || nav.phase == .guide { HStack { Spacer(); WeatherChip() } }
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom) {
-                    if nav.phase == .browse || nav.phase == .guide { SpeedView().padding(.bottom, 24) }   // 下に Apple の印と法律の字が出る
+                    if !meter, nav.phase == .browse || nav.phase == .guide { SpeedView().padding(.bottom, 24) }   // 下に Apple の印と法律の字が出る
                     Spacer()
-                    if nav.phase == .browse || nav.phase == .guide { SideButtons() }
+                    if !meter, nav.phase == .browse || nav.phase == .guide { SideButtons() }
                 }
-                Group {
+                VStack(spacing: 8) {
                     switch nav.phase {
-                    case .browse: BrowseBar(searching: $searching, setting: $setting)
+                    case .browse: BrowseBar(searching: $searching)
                     case .place: PlacePanel()
                     case .choose: ChoosePanel()
                     case .guide: GuideBar()
+                    }
+                    if nav.phase == .browse || nav.phase == .guide {
+                        MenuBar(meter: $meter, history: { history = true }, setting: { setting = true })
                     }
                 }
                 .background(HeightReader(value: $bottomH))
@@ -65,6 +71,8 @@ struct RootView: View {
         }
         .sheet(isPresented: $searching) { SearchSheet() }
         .sheet(isPresented: $setting) { SettingsSheet() }
+        .sheet(isPresented: $history) { HistorySheet { searching = true } }
+        .onChange(of: nav.phase) { _, p in if p == .place { meter = false } }
         .preferredColorScheme(prefs.scheme)
         .onChange(of: prefs.voice) { nav.hush() }
         #if DEBUG
@@ -82,6 +90,8 @@ struct RootView: View {
             searching = true
         }
         if e["DEMO_SET"] != nil { setting = true }
+        if e["DEMO_METER"] != nil { meter = true }
+        if e["DEMO_HIST"] != nil { search.text = "コメダ"; _ = await search.submit(); search.clear(); history = true }
         if let t = e["DEMO_TO"]?.split(separator: ",").compactMap({ Double($0) }), t.count == 2 {
             while nav.puck == nil { try? await Task.sleep(for: .seconds(1)) }
             nav.show(Place(name: "名古屋駅", address: "愛知県名古屋市", lat: t[0], lon: t[1]))
@@ -113,6 +123,111 @@ private struct Notice: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+// MARK: 下のメニューとメーター
+
+private struct MenuBar: View {
+    @Binding var meter: Bool
+    var history: () -> Void
+    var setting: () -> Void
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                item("clock.arrow.circlepath", "履歴", false, history)
+                item("gearshape.fill", "設定", false, setting)
+            }
+            .padding(4).background(.regularMaterial, in: Capsule())
+            HStack(spacing: 0) {
+                item("speedometer", "メーター", meter) { meter = true }
+                item("map.fill", "地図", !meter) { meter = false }
+            }
+            .padding(4).background(.regularMaterial, in: Capsule())
+        }
+    }
+    private func item(_ icon: String, _ name: String, _ on: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            VStack(spacing: 2) {
+                Image(systemName: icon).font(.title3)
+                Text(name).font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(on ? Color.accentColor : Color.primary)
+            .frame(maxWidth: .infinity).frame(height: 48)
+            .background(on ? Color.accentColor.opacity(0.16) : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 地図の代わりに、速度を大きく出す
+private struct MeterView: View {
+    @EnvironmentObject var nav: NavModel
+    private let top = 140.0
+    var body: some View {
+        ZStack {
+            Color(.systemBackground).ignoresSafeArea()
+            ZStack {
+                ring(1).stroke(Color(.tertiarySystemFill), style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                ring(min(1, Double(nav.speedKmh) / top)).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                    .animation(.linear(duration: 0.8), value: nav.speedKmh)
+                VStack(spacing: -6) {
+                    Text("\(nav.speedKmh)").font(.system(size: 104, weight: .bold)).monospacedDigit()
+                    Text("km/h").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 270, height: 270)
+            .accessibilityElement(children: .combine)
+        }
+    }
+    private func ring(_ to: Double) -> some Shape { Circle().trim(from: 0, to: 0.75 * to).rotation(.degrees(135)) }
+}
+
+/// 見た場所と検索した言葉
+private struct HistorySheet: View {
+    @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var search: SearchModel
+    @Environment(\.dismiss) private var dismiss
+    var again: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if search.recent.isEmpty && search.words.isEmpty { Text("まだ履歴はありません。").foregroundStyle(.secondary) }
+                if !search.recent.isEmpty {
+                    Section("最近見た場所") {
+                        ForEach(search.recent) { p in
+                            Button { dismiss(); nav.show(p) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.name).foregroundStyle(Color.primary)
+                                    if !p.address.isEmpty { Text(p.address).font(.subheadline).foregroundStyle(Color.secondary) }
+                                }
+                            }
+                            .disabled(nav.phase == .guide)
+                            .swipeActions { Button("消す", role: .destructive) { search.forget(p) } }
+                        }
+                    }
+                }
+                if !search.words.isEmpty {
+                    Section("検索した言葉") {
+                        ForEach(search.words, id: \.self) { w in
+                            Button {
+                                search.text = w
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { again() }
+                            } label: { Text(w).foregroundStyle(Color.primary) }
+                                .disabled(nav.phase == .guide)
+                                .swipeActions { Button("消す", role: .destructive) { search.forget(word: w) } }
+                        }
+                    }
+                }
+                if nav.phase == .guide { Text("案内を終了すると、ここから行き先を選べます。").font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("履歴").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } } }
+        }
     }
 }
 
@@ -226,10 +341,8 @@ private struct BrowseBar: View {
     @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var search: SearchModel
     @Binding var searching: Bool
-    @Binding var setting: Bool
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
             HStack {
                 Button { searching = true } label: {
                     HStack {
@@ -247,12 +360,6 @@ private struct BrowseBar: View {
             }
             .padding(.horizontal, 16)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-                Button { setting = true } label: {
-                    Image(systemName: "gearshape.fill").font(.title3).frame(width: 52, height: 52)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-                }
-                .tint(.primary).accessibilityLabel("設定")
-            }
             ScrollView(.horizontal, showsIndicators: false) { CategoryRow() }
         }
     }

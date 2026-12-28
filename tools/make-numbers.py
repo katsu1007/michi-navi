@@ -4,7 +4,9 @@
 ・chiban.bin：土地ごとの地番（枝番つき）。法務省の登記所備付地図データを AIGID が GeoJSON にした物（aigid-moj-23xxx、2026年、CC BY）
 ・banchi.bin：街区ごとの番地。国交省「街区レベル位置参照情報」https://nlftp.mlit.go.jp/isj/dls/data/24.0a/23000-24.0a.zip
   （住居表示の街区は Apple の地図に元から出るので入れない。chiban.bin にある番号も抜く）
-町ごとに2つのデータの同じ番地の距離を比べ、真ん中の値が 300m を超える町は、位置が間違っているとみて chiban に入れない。
+元のデータには、場所ごと間違っている町がある（平和町西光坊は約80km東）。国交省の点がある町は、その町の範囲（まわり500m）に土地の半分以上が
+入っていて、同じ番地の距離の真ん中が 2km 以内の時だけ使う。点が無い町（山あいなど）は、その市の範囲の近く（約25km）にあれば使う。
+（国交省の点は粗いので、「300m 以内」のような厳しい決め方をすると、岡崎の樫山町など合っている町まで外れる）
 
 形（リトルエンディアン）: "BAN1" u32マスの数 / マスごとに i32緯度 i32経度(0.01度) u32始まり u32点の数
   / 点: u16緯度 u16経度(マスの中の 1e-6度) u16番号の数 u16枝番(0＝無し) / u32番号...
@@ -60,20 +62,22 @@ for f in sorted(glob.glob(os.path.join(folder, '*.geojson'))):
         if not m or not g or int(m[2] or 0) > 65535: skip['道・水路など'] += 1; continue
         lots[(p['市区町村名'], norm((p.get('大字名') or '') + (p.get('丁目名') or '')))].append((int(m[1]), int(m[2] or 0), label_at(g)))
 good, covered, unk, badt, alld = [], collections.defaultdict(list), 0, [], []
-box = collections.defaultdict(lambda: [90, 0, 180, 0])
-for (c, _, _), (a, o) in mlit:
-    b = box[c]; b[0] = min(b[0], a); b[1] = max(b[1], a); b[2] = min(b[2], o); b[3] = max(b[3], o)
+box = collections.defaultdict(lambda: [90, 0, 180, 0]); cnt = collections.Counter()
+for (c, t, _), (a, o) in mlit:
+    cnt[(c, t)] += 1
+    for b in (box[c], box[(c, t)]): b[0] = min(b[0], a); b[1] = max(b[1], a); b[2] = min(b[2], o); b[3] = max(b[3], o)
+def within(k, p, m): b = box[k]; return b[0] - m < p[0] < b[1] + m and b[2] - m < p[1] < b[3] + m
 for (c, t), L in lots.items():
     d = [min(far(p, q) for q in town[(c, t, n)]) for n, _, p in L if (c, t, n) in town]
-    if d: med = statistics.median(d)
-    else:
-        unk += len(L); b = box[c]; a, o = L[0][2]
-        med = 0 if c in box and b[0] - .02 < a < b[1] + .02 and b[2] - .02 < o < b[3] + .02 else 9e9
-    if med > 300: badt.append((c, t, len(L), round(min(med, 9e9)))); continue
+    med = statistics.median(d) if d else 0
+    if not d: unk += len(L)
+    if cnt[(c, t)] >= 5: ok = med < 2000 and sum(within((c, t), p, .005) for _, _, p in L) * 2 >= len(L)
+    else: ok = med < 2000 and c in box and within(c, L[0][2], .25)
+    if not ok: badt.append((c, t, len(L), round(min(med, 9e9)))); continue
     alld += d; good += L
     for n, _, p in L: covered[(c, t, n)].append(p)
 alld.sort()
-print('地番', len(good), '外した町', len(badt), sum(b[2] for b in badt), badt[:8], '\n比べられない町の分', unk,
+print('地番', len(good), '外した町', len(badt), sum(b[2] for b in badt), [(b[0][-5:], *b[1:]) for b in badt], '\n比べられない町の分', unk,
       '比べた数', len(alld), 'ずれの真ん中 m', round(alld[len(alld) // 2]), '9割', round(alld[int(len(alld) * .9)]))
 
 def write(path, pts):
