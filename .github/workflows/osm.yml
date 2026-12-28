@@ -1,17 +1,21 @@
-name: 地図データを数える
+name: 地図データをもらう
+# OpenStreetMap の中部地方から愛知のまわりを切り出して、release「osm」に置く（新しくしたい時に手で動かす）
 on:
   workflow_dispatch:
   push:
-    paths: [tools/osm-stat.py, .github/workflows/osm.yml]
+    paths: [.github/workflows/osm.yml]
+permissions:
+  contents: write
 jobs:
-  stat:
+  get:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get install -y -q osmium-tool >/dev/null && pip install -q osmium
+      - run: sudo apt-get install -y -q osmium-tool >/dev/null
       - run: |
-          curl -sSLf -o c.pbf https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf && ls -la c.pbf
-          osmium extract -b 136.66,34.55,137.84,35.43 c.pbf -o a.pbf && ls -la a.pbf
-          osmium fileinfo -e -g data.timestamp.last a.pbf
-          python tools/osm-stat.py a.pbf
+          curl -sSLf -o c.pbf https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf
+          osmium extract -b 136.66,34.55,137.84,35.43 c.pbf -o aichi.osm.pbf
+          T=$(osmium fileinfo -e -g data.timestamp.last aichi.osm.pbf)
+          gh release delete osm -y --cleanup-tag || true
+          gh release create osm aichi.osm.pbf --prerelease --title "OpenStreetMap 愛知のまわり $T" --notes "© OpenStreetMap contributors（ODbL）"

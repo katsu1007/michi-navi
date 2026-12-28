@@ -5,7 +5,7 @@ MAJOR = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified'
 def new(): return collections.defaultdict(collections.Counter)
 class H(osmium.SimpleHandler):
     def __init__(s):
-        super().__init__(); s.area = {'愛知のまわり': new(), '稲沢から15km': new()}; s.cam = []; s.rel = collections.Counter(); s.sig = 0; s.names = 0
+        super().__init__(); s.places = {'愛知のまわり': new(), '稲沢から15km': new()}; s.cam = []; s.rel = collections.Counter(); s.sig = 0; s.names = 0
     def node(s, n):
         h = n.tags.get('highway')
         if h == 'speed_camera': s.cam.append((round(n.location.lat, 5), round(n.location.lon, 5), n.timestamp.year, dict(n.tags)))
@@ -20,14 +20,14 @@ class H(osmium.SimpleHandler):
         except Exception: return
         t = w.tags
         near = abs(p.lat - 35.25) < .135 and abs(p.lon - 136.81) < .165
-        for name, a in s.area.items():
+        for name, a in s.places.items():
             if name.startswith('稲沢') and not near: continue
             c = a[h]; c['km'] += d
             if 'lanes' in t: c['車線の数'] += d
             if any(k.startswith('turn:lanes') for k in (x.k for x in t)): c['車線の矢印'] += d
             if any(k.startswith('maxspeed') for k in (x.k for x in t)): c['制限速度'] += d
 h = H(); h.apply_file(sys.argv[1], locations=True)
-for n, a in h.area.items():
+for n, a in h.places.items():
     print('==', n)
     for k in MAJOR:
         c = a[k]
