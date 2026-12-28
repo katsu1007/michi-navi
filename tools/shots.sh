@@ -13,7 +13,7 @@ mkdir -p shots
 [ "$(uname -m)" = x86_64 ] && F=2 || F=1
 sleep() { command sleep $(($1 * F)); }
 # 関数の前に付けた値は sh だと後まで残るので、毎回消す
-run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP; unset SIMCTL_CHILD_DEMO_SEARCH SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN SIMCTL_CHILD_DEMO_TILE; }
+run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP $X; unset SIMCTL_CHILD_DEMO_SEARCH SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN SIMCTL_CHILD_DEMO_TILE; }
 shot() { xcrun simctl io $ID screenshot shots/$1.png; }
 # 引数に place と付けると、保存した場所と、行き先を確かめる画面だけ撮る
 if [ "$1" = place ]; then
@@ -33,7 +33,8 @@ own() {
   xcrun simctl location $ID set 35.2510,136.8130
   ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"
 }
-drive() { xcrun simctl location $ID start --speed=14 --interval=1 35.25088,136.81300 35.25090,136.81343 35.24964,136.81338 35.24970,136.82158 35.25117,136.82627 35.24869,136.82762; }
+SP=14
+drive() { xcrun simctl location $ID start --speed=$SP --interval=1 35.25088,136.81300 35.25090,136.81343 35.24964,136.81338 35.24970,136.82158 35.25117,136.82627 35.24869,136.82762; }
 if [ "$1" = tile ]; then
   for v in i a c ac rc; do
     export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_TILE=$v SIMCTL_CHILD_DEMO_AT=35.1712,136.8830,1500; run; sleep 12; shot t-$v
@@ -42,7 +43,7 @@ if [ "$1" = tile ]; then
   xcrun simctl list runtimes | sed 's/^/記録 /'; exit 0
 fi
 # 保存した場所の名前を、本当に押して変える
-if [ "$1" = tap ]; then
+taps() {
   xcodebuild test -project MichiNavi.xcodeproj -scheme Taps -destination "id=$ID" -resultBundlePath r.xcresult -quiet || BAD=1
   xcrun xcresulttool export attachments --path r.xcresult --output-path att || true
   python3 -c "import json,shutil
@@ -50,8 +51,18 @@ for t in json.load(open('att/manifest.json')):
   for a in t['attachments']:
     n=a['suggestedHumanReadableName']; n.endswith('.png') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0]+'.png')" || true
   xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | head -40
-  [ -z "$BAD" ]; exit 0
-fi
+  [ -z "$BAD" ] && echo "記録 押す試験は合格" || echo "記録 押す試験は不合格"
+}
+# 北を上にして南へ走る時も、車が見える所にいるか。声の音の大きさの記録も取る
+north() {
+  X="-northUp YES"
+  export SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; sleep 22
+  SP=5; drive; SP=14; sleep 8; shot k1-kita; sleep 6; shot k2-kita; sleep 12; shot k3-kita
+  X=""; cp "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" shots/said.txt || echo "声の記録なし"
+  xcrun simctl location $ID set 35.2510,136.8130
+  ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"
+}
+if [ "$1" = fix ]; then north; taps; exit 0; fi
 if [ "$1" = own ]; then own; exit 0; fi
 if [ "$1" = all ]; then own; fi
 run; sleep 14; shot 1-home

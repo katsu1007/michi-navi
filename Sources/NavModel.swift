@@ -338,6 +338,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         follow = true
     }
 
+    func tryVoice() { voice.stop(); voice.say("300メートル先、右方向です。") }
     func hush() { if !prefs.voice { voice.stop() } }
 
     private var weatherAt = Date.distantPast

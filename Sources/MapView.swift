@@ -230,8 +230,9 @@ struct MapView: UIViewRepresentable {
                 // 速いほど遠くまで見せる
                 let far = guide ? 700 + Double(min(nav.speedKmh, 100)) * 14 : 2200
                 let pitch: CGFloat = guide && !northUp ? 50 : 0
-                // 自分が画面の下寄りに来るように、見る場所を少し前へ
-                let a = heading * .pi / 180, d = far * (guide ? 0.16 : 0)
+                // 見る場所を、進む方へ少しずらす。向きは地図の上ではなく「進む方」。
+                // 北を上にしている時に上へずらすと、車が下の枠に隠れ、南へ走ると通り過ぎた所ばかり見える
+                let a = p.heading * .pi / 180, d = far * (guide ? (northUp ? 0.07 : 0.16) : 0)
                 let k = 6_371_000.0 * Double.pi / 180
                 let c = CLLocationCoordinate2D(latitude: p.lat + cos(a) * d / k,
                                                longitude: p.lon + sin(a) * d / (k * cos(p.lat * .pi / 180)))

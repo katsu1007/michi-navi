@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsSheet: View {
     @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var search: SearchModel
+    @EnvironmentObject var nav: NavModel
     @Environment(\.dismiss) private var dismiss
     @State private var asking = false
 
@@ -31,6 +32,11 @@ struct SettingsSheet: View {
                     Picker("声の速さ", selection: $prefs.voiceRate) {
                         Text("ゆっくり").tag(0.85); Text("ふつう").tag(1.0); Text("速い").tag(1.12)
                     }
+                    Picker("声の大きさ", selection: $prefs.voiceBoost) {
+                        Text("ふつう").tag(1.0); Text("大きい").tag(2.8); Text("とても大きい").tag(5.0)
+                    }
+                    Toggle("話す間は音楽を小さくする", isOn: $prefs.duck)
+                    Button("声を試す") { nav.tryVoice() }.disabled(!prefs.voice)
                     Toggle("寄っておく車線を出す", isOn: $prefs.lanes)
                     Toggle("制限速度を出す", isOn: $prefs.limit)
                     Toggle("オービスを知らせる", isOn: $prefs.camera)

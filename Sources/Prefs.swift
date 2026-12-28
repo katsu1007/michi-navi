@@ -5,6 +5,10 @@ import SwiftUI
 final class Prefs: ObservableObject {
     @AppStorage("voice") var voice = true
     @AppStorage("voiceRate") var voiceRate = 1.0
+    /// 声を何倍まで持ち上げるか
+    @AppStorage("voiceBoost") var voiceBoost = 2.8
+    /// 話している間だけ、音楽を小さくする
+    @AppStorage("duck") var duck = false
     @AppStorage("avoidTolls") var avoidTolls = false
     @AppStorage("avoidHighways") var avoidHighways = false
     @AppStorage("northUp") var northUp = false

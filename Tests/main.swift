@@ -69,6 +69,23 @@ for _ in 0..<10 { if let u = t4.update(at(100, 80), course: nil, speed: 0, accur
 ok(!early, "駐車場から始められる")
 ok(plan.ahead(of: 1200).count == 4 && abs(plan.ahead(of: 1200)[0].distance(to: at(1000, -200))) < 1, "通った所を消す")
 
+// 声を大きくする。小さい声と大きい声が混ざった音（作り物）で、大きくなって、割れない
+do {
+    let r = 22050.0
+    var x: [Float] = []
+    for i in 0..<44100 {
+        let size: Double = (i / 5000) % 2 == 0 ? 0.5 : 0.1
+        let w: Double = sin(Double(i) * 440.0 * 2.0 * Double.pi / r)
+        x.append(Float(w * size))
+    }
+    let y = Loud.up(x, rate: r, boost: 2.8)
+    ok(Loud.rms(y) > Loud.rms(x) * 1.5 && y.count == x.count, "声が大きくなる \(Loud.rms(x)) → \(Loud.rms(y))")
+    let top = y.map { abs($0) }, cut = top.filter { $0 >= 0.979 }.count
+    ok(top.max()! <= 0.98 && cut < y.count / 200, "声が割れない \(cut)")
+    ok(Loud.up(x, rate: r, boost: 1) == x && Loud.up([], rate: r, boost: 3).isEmpty && Loud.up([0, 0], rate: r, boost: 3) == [0, 0], "ふつう・空・無音はそのまま")
+    ok(Loud.wav(y, rate: r).count == 44 + y.count * 2, "鳴らせる形")
+}
+
 // 番地。答えは国交省の元の表（大矢青山町・大矢白山町の行）から
 ok(BanchiPoint(at: o, numbers: [69, 70, 74, 75, 76, 77]).label == "69・70・74〜77", "番地のまとめ方")
 ok(BanchiPoint(at: o, numbers: [33], branch: 5).label == "33-5", "枝番")
