@@ -41,6 +41,17 @@ if [ "$1" = tile ]; then
   done
   xcrun simctl list runtimes | sed 's/^/記録 /'; exit 0
 fi
+# 保存した場所の名前を、本当に押して変える
+if [ "$1" = tap ]; then
+  xcodebuild test -project MichiNavi.xcodeproj -scheme Taps -destination "id=$ID" -resultBundlePath r.xcresult -quiet || BAD=1
+  xcrun xcresulttool export attachments --path r.xcresult --output-path att || true
+  python3 -c "import json,shutil
+for t in json.load(open('att/manifest.json')):
+  for a in t['attachments']:
+    n=a['suggestedHumanReadableName']; n.endswith('.png') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0]+'.png')" || true
+  xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | head -40
+  [ -z "$BAD" ]; exit 0
+fi
 if [ "$1" = own ]; then own; exit 0; fi
 if [ "$1" = all ]; then own; fi
 run; sleep 14; shot 1-home

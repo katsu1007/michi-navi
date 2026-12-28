@@ -108,6 +108,11 @@ struct RootView: View {
             keeping = false
             nav.show(saved.of(.home)[0].place)
         }
+        if e["DEMO_NAME"] != nil {
+            for s in saved.list { saved.remove(s) }
+            saved.save(Place(name: "名古屋城", address: "愛知県名古屋市中区", lat: 35.1850, lon: 136.8997), .favorite)
+            keeping = true
+        }
         if e["DEMO_METER"] != nil { meter = true }
         if e["DEMO_HIST"] != nil { search.text = "コメダ"; _ = await search.submit(); search.clear(); history = true }
         if let t = e["DEMO_TO"]?.split(separator: ",").compactMap({ Double($0) }), t.count == 2 {
@@ -548,6 +553,7 @@ private struct WeatherChip: View {
 
 private struct PlacePanel: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var saved: SavedModel
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -555,7 +561,7 @@ private struct PlacePanel: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("行き先はここで合っていますか").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Text(nav.target?.name ?? "").font(.title2.bold()).lineLimit(2)
+                    Text(nav.target.map { saved.find($0)?.place.name ?? $0.name } ?? "").font(.title2.bold()).lineLimit(2)
                     if let a = nav.target?.address, !a.isEmpty { Text(a).font(.body).textSelection(.enabled) }
                 }
                 Spacer()
@@ -598,12 +604,13 @@ private func minutes(_ t: TimeInterval) -> String {
 
 private struct ChoosePanel: View {
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var saved: SavedModel
     @EnvironmentObject var prefs: Prefs
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(nav.target?.name ?? "").font(.title2.bold()).lineLimit(2)
+                    Text(nav.target.map { saved.find($0)?.place.name ?? $0.name } ?? "").font(.title2.bold()).lineLimit(2)
                     if let a = nav.target?.address, !a.isEmpty { Text(a).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 Spacer()

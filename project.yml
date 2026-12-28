@@ -45,3 +45,19 @@ targets:
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
+  # 押して確かめる試験（Mac の画面の中だけ。配るファイルには入らない）
+  Taps:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: MichiNavi }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.katsu.michinavi.taps
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_VERSION: "5.0"
+        TEST_TARGET_NAME: MichiNavi
+schemes:
+  Taps:
+    build: { targets: { MichiNavi: all, Taps: [test] } }
+    test: { targets: [Taps], config: Debug }

@@ -68,11 +68,28 @@ final class SavedModel: ObservableObject {
     private func store() { UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "saved") }
 }
 
+/// 名前を変える小さい画面。元の名前が入った所から直せる
+private struct Renaming: ViewModifier {
+    @EnvironmentObject var saved: SavedModel
+    @Binding var item: SavedPlace?
+    @State private var name = ""
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: item) { _, s in if let s { name = s.place.name } }
+            .alert("名前を変える", isPresented: Binding(get: { item != nil }, set: { if !$0 { item = nil } }), presenting: item) { s in
+                TextField("名前", text: $name)
+                Button("変える") { saved.rename(s, name) }
+                Button("やめる", role: .cancel) {}
+            }
+    }
+}
+
 /// 確かめる画面の「保存」ボタン
 struct SaveButton: View {
     @EnvironmentObject var saved: SavedModel
     let place: Place
     @State private var replacing: SavedKind?
+    @State private var editing: SavedPlace?
 
     var body: some View {
         let now = saved.find(place)
@@ -85,15 +102,17 @@ struct SaveButton: View {
             }
             if let n = now {
                 Divider()
+                Button("名前を変える", systemImage: "pencil") { editing = n }
                 Button("保存をやめる", systemImage: "trash", role: .destructive) { saved.remove(n) }
             }
         } label: {
             Label(now?.kind.name ?? "保存", systemImage: now?.kind.icon ?? "star").frame(height: 36)
         }
         .confirmationDialog("今の\(replacing?.name ?? "")（\(replacing.flatMap { saved.of($0).first?.place.name } ?? "")）と入れ替えます。",
-                            isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }), titleVisibility: .visible) {
-            Button("入れ替える") { if let k = replacing { saved.save(place, k) } }
+                            isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }), titleVisibility: .visible, presenting: replacing) { k in
+            Button("入れ替える") { saved.save(place, k) }
         }
+        .modifier(Renaming(item: $editing))
     }
 }
 
@@ -102,7 +121,6 @@ struct SavedSheet: View {
     @EnvironmentObject var saved: SavedModel
     @Environment(\.dismiss) private var dismiss
     @State private var editing: SavedPlace?
-    @State private var name = ""
 
     var body: some View {
         NavigationStack {
@@ -114,20 +132,17 @@ struct SavedSheet: View {
                         ForEach(l) { s in row(s) }
                     }
                 }
-                Text(nav.phase == .guide ? "案内を終了すると、ここから行き先を選べます。" : "場所を検索するか、地図を長押しして、「保存」を押すと入ります。左にずらすと、名前を変えたり消したりできます。")
+                Text(nav.phase == .guide ? "案内を終了すると、ここから行き先を選べます。" : "場所を検索するか、地図を長押しして、「保存」を押すと入ります。名前は、右の「…」から変えられます。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .navigationTitle("保存した場所").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } } }
-            .alert("名前を変える", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-                TextField("名前", text: $name)
-                Button("変える") { if let e = editing { saved.rename(e, name) } }
-                Button("やめる", role: .cancel) {}
-            }
+            .modifier(Renaming(item: $editing))
         }
     }
 
     private func row(_ s: SavedPlace) -> some View {
+        HStack(spacing: 4) {
         Button { dismiss(); nav.show(s.place) } label: {
             HStack(spacing: 12) {
                 Image(systemName: s.kind.icon).foregroundStyle(s.kind.color).frame(width: 26)
@@ -143,10 +158,20 @@ struct SavedSheet: View {
             }
             .contentShape(Rectangle())
         }
+        .buttonStyle(.borderless)
         .disabled(nav.phase == .guide)
+        Menu {
+            Button("名前を変える", systemImage: "pencil") { editing = s }
+            Button("消す", systemImage: "trash", role: .destructive) { saved.remove(s) }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("\(s.place.name)の名前を変える・消す")
+        }
         .swipeActions {
             Button("消す", role: .destructive) { saved.remove(s) }
-            Button("名前") { name = s.place.name; editing = s }.tint(.blue)
+            Button("名前") { editing = s }.tint(.blue)
         }
     }
 }

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [Core/**, Sources/**, Tests/**, Resources/**, project.yml, tools/shots.sh, .github/workflows/build.yml]
+    paths: [Core/**, Sources/**, UITests/**, Tests/**, Resources/**, project.yml, tools/shots.sh, .github/workflows/build.yml]
 permissions:
   contents: write
 concurrency: { group: build, cancel-in-progress: true }
@@ -29,7 +29,7 @@ jobs:
       - run: sh tools/fetch-data.sh
       - run: brew install xcodegen && xcodegen generate
       - name: 組み立てて画面を撮る
-        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || contains(github.event.head_commit.message, '[画面:絵]') && 'tile' || contains(github.event.head_commit.message, '[画面:全部]') && 'all' || '' }}
+        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || contains(github.event.head_commit.message, '[画面:絵]') && 'tile' || contains(github.event.head_commit.message, '[画面:押す]') && 'tap' || contains(github.event.head_commit.message, '[画面:全部]') && 'all' || '' }}
       - name: 画面を置く
         if: always()
         run: |
