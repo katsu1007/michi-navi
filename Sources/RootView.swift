@@ -508,22 +508,20 @@ private struct WeatherChip: View {
     @EnvironmentObject var nav: NavModel
     var body: some View {
         if let h = nav.weatherHere {
-            VStack(spacing: 4) {
-                one(h, "今いる所")
-                if nav.phase == .guide, let t = nav.weatherThere {
-                    Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
-                    one(t, "着くころの行き先")
-                }
+            VStack(alignment: .trailing, spacing: 6) {
+                one(h, "今いる所", nav.phase == .guide ? "今" : nil)
+                if nav.phase == .guide, let t = nav.weatherThere { one(t, "着くころの行き先", "着くころ") }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         }
     }
-    private func one(_ w: Weather, _ at: String) -> some View {
-        HStack(spacing: 5) {
+    private func one(_ w: Weather, _ at: String, _ label: String?) -> some View {
+        HStack(spacing: 6) {
+            if let l = label { Text(l).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
             Image(systemName: w.icon).symbolRenderingMode(.hierarchical)
                 .foregroundStyle(w.icon.contains("sun") ? Color.orange : w.icon.contains("rain") ? Color.blue : Color.primary)
-            Text("\(w.temp)°").font(.headline).monospacedDigit()
+            Text("\(w.temp)°").font(label == nil ? .headline : .title2.bold()).monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(at)の天気は\(w.word)、\(w.temp)度")
