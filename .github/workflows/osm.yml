@@ -1,5 +1,5 @@
 name: 地図データをもらう
-# OpenStreetMap の中部地方から愛知のまわりを切り出して、スマホ用にまとめ、release「osm」に置く（新しくしたい時に手で動かす）
+# OpenStreetMap の中部と関西（三重県はこちら。無いと海岸線が切れて陸まで海になる）から愛知のまわりを切り出して、スマホ用にまとめ、release「osm」に置く（新しくしたい時に手で動かす）
 on:
   workflow_dispatch:
   push:
@@ -10,20 +10,26 @@ concurrency: { group: osm, cancel-in-progress: true }
 jobs:
   get:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -q osmium-tool >/dev/null && pip install -q osmium shapely
       - name: 切り出した物が無い時と、手で動かした時だけ、もらい直す
         run: |
-          if [ "${{ github.event_name }}" = push ] && gh release download osm -p aichi.osm.pbf; then exit 0; fi
-          curl -sSLf -o c.pbf https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf
-          osmium extract -b 136.66,34.55,137.84,35.43 c.pbf -o aichi.osm.pbf
+          if [ "${{ github.event_name }}" = push ] && gh release download osm -p tokai.osm.pbf; then exit 0; fi
+          for r in chubu kansai; do
+            curl -sSLf --retry 3 -o $r.pbf https://download.geofabrik.de/asia/japan/$r-latest.osm.pbf
+            osmium extract -b 136.66,34.55,137.84,35.43 $r.pbf -o $r-cut.osm.pbf; rm $r.pbf
+          done
+          osmium merge chubu-cut.osm.pbf kansai-cut.osm.pbf -o tokai.osm.pbf
+          osmium fileinfo -e tokai.osm.pbf | grep -i "multiple versions" | tee v.txt
+          grep -qi ": no" v.txt
       - run: |
-          python tools/make-roads.py aichi.osm.pbf roads.bin & a=$!
-          if [ -f tools/make-map.py ]; then python tools/make-map.py aichi.osm.pbf map.bin; fi
+          set -e
+          python tools/make-roads.py tokai.osm.pbf roads.bin & a=$!
+          if [ -f tools/make-map.py ]; then python tools/make-map.py tokai.osm.pbf map.bin; fi
           wait $a; gzip -9 *.bin; ls -la
-          T=$(osmium fileinfo -e -g data.timestamp.last aichi.osm.pbf)
+          T=$(osmium fileinfo -e -g data.timestamp.last tokai.osm.pbf)
           gh release delete osm -y --cleanup-tag || true
-          gh release create osm aichi.osm.pbf *.bin.gz --prerelease --title "OpenStreetMap 愛知のまわり $T" --notes "© OpenStreetMap contributors（ODbL）"
+          gh release create osm tokai.osm.pbf *.bin.gz --prerelease --title "OpenStreetMap 愛知のまわり $T" --notes "© OpenStreetMap contributors（ODbL）"

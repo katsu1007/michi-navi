@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """OpenStreetMap から、オフラインの地図を描くためのデータを作る（道は roads.bin を使うので、ここには細かい道を入れない）
-  python3 tools/make-map.py aichi.osm.pbf Resources/map.bin
+  python3 tools/make-map.py tokai.osm.pbf Resources/map.bin
 © OpenStreetMap contributors、ODbL
 
 形（リトルエンディアン）
@@ -163,6 +163,10 @@ def main():
     # 海：海岸線は左が陸。箱の枠とつないで、右側にある面を海にする
     if coast:
         cl = unary_union([LineString(c) for c in coast]); frame = box(*BOX)
+        # 海岸線が箱の中で切れていると、海が陸に流れ込んで全部海になる（三重県の抜けたデータで一度なった）
+        inner = frame.buffer(-.001); m = shapely.line_merge(cl)
+        gap = [p for g in getattr(m, 'geoms', [m]) if not g.is_ring for p in (g.coords[0], g.coords[-1]) if inner.contains(shapely.Point(p))]
+        assert not gap, f'海岸線が途中で切れている {gap[:4]}'
         faces = list(polygonize(unary_union([shapely.intersection(cl, frame), frame.boundary])))
         tree = shapely.STRtree(faces); vote = collections.Counter()
         for c in coast:
@@ -172,6 +176,10 @@ def main():
                 mx, my, nx, ny = (x0 + x1) / 2, (y0 + y1) / 2, (y1 - y0) / L * 3e-6, -(x1 - x0) / L * 3e-6
                 for s, v in ((1, 1), (-1, -1)):
                     for i in tree.query(shapely.Point(mx + nx * s, my + ny * s), predicate='within'): vote[i] += v
+        sea = [f for i, f in enumerate(faces) if vote[i] > 0]
+        for name, x, y, want in [('名古屋駅', 136.8815, 35.1709, 0), ('稲沢', 136.813, 35.251, 0), ('桑名駅', 136.684, 35.066, 0), ('岡崎', 137.171, 34.918, 0), ('豊橋駅', 137.383, 34.763, 0),
+                                 ('伊勢湾', 136.75, 34.85, 1), ('三河湾', 137.1, 34.75, 1)]:
+            assert any(f.contains(shapely.Point(x, y)) for f in sea) == bool(want), f'{name} の海と陸が逆'
         for i, f in enumerate(faces):
             if vote[i] > 0: fill(list(f.exterior.coords), [list(q.coords) for q in f.interiors], 1); print('海', round(f.area * 10100, 1), 'km2')
 main()

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """OpenStreetMap の道をスマホ用にまとめる（車線・制限速度・オービス・オフラインの道案内で使う）
-  python3 tools/make-roads.py aichi.osm.pbf Resources/roads.bin
+  python3 tools/make-roads.py tokai.osm.pbf Resources/roads.bin
 データは release「osm」（.github/workflows/osm.yml）。© OpenStreetMap contributors、ODbL
 
 形（リトルエンディアン。場所は 1e-6 度の i32）

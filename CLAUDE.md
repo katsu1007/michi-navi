@@ -30,7 +30,7 @@
 
 ## 道と地図のデータ（2026-12-28）
 
-- 元は OpenStreetMap（ODbL。設定の画面に「© OpenStreetMap contributors」を出している）。`.github/workflows/osm.yml` が GitHub の ubuntu で作り、release「osm」に置く（`roads.bin.gz`・`map.bin.gz`・元の `aichi.osm.pbf`）。**大きいのでリポジトリには入れない**。組み立ての時に `tools/fetch-data.sh` が取ってくる。新しくしたい時は osm.yml を手で動かす
+- 元は OpenStreetMap（ODbL。設定の画面に「© OpenStreetMap contributors」を出している）。`.github/workflows/osm.yml` が GitHub の ubuntu で作り、release「osm」に置く（`roads.bin.gz`・`map.bin.gz`・元の `tokai.osm.pbf`。Geofabrik の中部＋関西。**三重県は関西側**で、無いと海岸線が切れて陸まで海の色になる）。**大きいのでリポジトリには入れない**。組み立ての時に `tools/fetch-data.sh` が取ってくる。新しくしたい時は osm.yml を手で動かす
   - この作業場所からは download.geofabrik.de・overpass-api.de が途中で切れる（許可してあってもだめ）。release からは取れる
 - `Core/Roads.swift`＝道（車線・制限速度・オービス・曲がれない所）、`Core/Router.swift`＝電波が無い時の道探し、`Core/MapData.swift`＝自前の地図と名前の検索、`Sources/OfflineMap.swift`＝それを描く
 - **数えた結果（愛知のまわり）**：車線の矢印は道91万本のうち161本だけ＝**車線ごとの案内はできない**。車線の数は大きい道の6〜9割にある → 曲がる前に「右側・左側の車線へ」と出す（`RoadGuide.sides`）。制限速度は、駅から駅の24本のルートで走る道の58%。オービスは範囲全体で10か所（愛知は5か所くらい、岐阜も含む）。建物の形は249万棟
