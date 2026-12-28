@@ -25,6 +25,14 @@ final class Voice: NSObject {
         }
     }
 
+    /// 最初の声は準備に数秒かかる。行き先を見ている間に済ませておく（音は出さない）
+    func warm() {
+        guard prefs.voice, !busy, !warmed else { return }
+        warmed = true
+        synth.write(utterance("はい")) { _ in }
+    }
+    private var warmed = false
+
     func say(_ s: String) {
         guard prefs.voice else { return }
         #if DEBUG

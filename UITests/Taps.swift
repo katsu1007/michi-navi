@@ -8,14 +8,10 @@ final class Taps: XCTestCase {
         a.name = n; a.lifetime = .keepAlways; add(a)
     }
     private func tap(_ e: XCUIElement, _ what: String) {
-        // 画面がせり上がっている途中は、見えていても押せない
-        let end = Date().addingTimeInterval(90)
-        while !(e.exists && e.isHittable), Date() < end { usleep(500_000) }
-        if !(e.exists && e.isHittable) { shot("x-shippai") }
-        XCTAssertTrue(e.exists, "\(what)が無い")
-        XCTAssertTrue(e.isHittable, "\(what)が押せない")
-        usleep(1_500_000)
-        e.tap()
+        if !e.waitForExistence(timeout: 90) { shot("x-shippai"); XCTFail("\(what)が無い") }
+        sleep(3)   // 画面がせり上がり終わるまで
+        // 指で触るのと同じに、その場所を押す（一覧の中のメニューは、押せるのに isHittable が false と言う）
+        e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
     private func type(_ new: String) {
         let f = app.alerts.textFields.firstMatch
@@ -35,7 +31,7 @@ final class Taps: XCTestCase {
         app.launch()
         // 一覧の「…」から
         tap(app.buttons["名古屋城の名前を変える・消す"], "「…」のボタン")
-        XCTAssertTrue(app.buttons["名前を変える"].waitForExistence(timeout: 30))
+        if !app.buttons["名前を変える"].waitForExistence(timeout: 30) { shot("x-shippai"); XCTFail("押してもメニューが出ない") }
         shot("n1-menu")
         tap(app.buttons["名前を変える"], "「名前を変える」")
         type("Oshiro")

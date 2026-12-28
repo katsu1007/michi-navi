@@ -207,6 +207,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// 選んだ場所を見せて、合っているか確かめてもらう。ルートは裏で先に調べておく
     func show(_ p: Place) {
+        voice.warm()
         search.remember(p)
         target = p
         phase = .place
