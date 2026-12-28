@@ -18,6 +18,7 @@ if [ "$1" = place ]; then
   sleep 8; shot 1-home; sleep 4; shot 2-saved; sleep 9; shot 3-place
   exit 0
 fi
+# 地図は、遠く・近くと、暗い画面も見る
 # 電波が無い時（自前の地図・検索・道案内）。引数 own はここだけ撮る
 own() {
   export SIMCTL_CHILD_DEMO_OWN=1; run; sleep 9; shot o1-home
