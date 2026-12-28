@@ -114,6 +114,8 @@ final class Voice: NSObject {
     }
 
     private func done() {
+        turn += 1        // この文は終わり。遅れて届いた知らせで、同じ事をもう一度言わない
+        samples = []
         player = nil
         direct = false
         next()

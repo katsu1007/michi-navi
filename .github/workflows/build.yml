@@ -21,13 +21,13 @@ jobs:
   app:
     needs: test
     if: contains(github.event.head_commit.message, '[画面')
-    runs-on: macos-15-intel   # 新しい型（macos-15）は混んで借りられない事がある
+    runs-on: macos-15   # 混んで借りられない時は macos-15-intel（とても遅い。Homebrew も使えなくなりつつある）
     timeout-minutes: 45
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
       - run: sh tools/fetch-data.sh
-      - run: brew install xcodegen && xcodegen generate
+      - run: curl -sSLf --retry 3 -o x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip && unzip -q x.zip -d xg && ./xg/xcodegen/bin/xcodegen generate
       - name: 組み立てて画面を撮る
         run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || contains(github.event.head_commit.message, '[画面:絵]') && 'tile' || contains(github.event.head_commit.message, '[画面:直し]') && 'fix' || contains(github.event.head_commit.message, '[画面:全部]') && 'all' || '' }}
       - name: 画面を置く
@@ -38,13 +38,13 @@ jobs:
   ipa:
     needs: test
     if: contains(github.event.head_commit.message, '[IPA]')
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 45
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
       - run: sh tools/fetch-data.sh
-      - run: brew install xcodegen && xcodegen generate
+      - run: curl -sSLf --retry 3 -o x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip && unzip -q x.zip -d xg && ./xg/xcodegen/bin/xcodegen generate
       - run: |
           xcodebuild -project MichiNavi.xcodeproj -target MichiNavi -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build -quiet

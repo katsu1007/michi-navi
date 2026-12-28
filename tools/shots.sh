@@ -59,6 +59,7 @@ north() {
   export SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; sleep 22
   xcrun simctl location $ID start --speed=5 --interval=1 35.2600,136.81343 35.2480,136.81343; sleep 8; shot k1-kita; sleep 6; shot k2-kita; sleep 30; shot k3-kita
   X=""; cp "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" shots/said.txt || echo "声の記録なし"
+  echo "記録 言う文 $(grep -vcE '^. (音 |音にできず)' shots/said.txt) 鳴らした回数 $(grep -cE '^. (音 |音にできず)' shots/said.txt)"
   xcrun simctl location $ID set 35.2510,136.8130
   ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"
 }
