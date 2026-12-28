@@ -93,7 +93,16 @@ struct MapPainter {
             if k < 20 {
                 // 穴のある形は1つずつ塗る。まとめて塗ると、マスをまたいで2回入っている形が消える
                 let p = rings.count > 1 ? CGMutablePath() : areas[k] ?? CGMutablePath()
-                for q in rings { p.addLines(between: q.map(at)); p.closeSubpath() }
+                for q in rings {
+                    var s = q.map(at)
+                    // 回る向きをそろえる。逆向きの形が重なると、そこだけ塗られなくなる
+                    if rings.count == 1, k != 5 {
+                        var area = 0.0
+                        for i in s.indices { let u = s[i], v = s[(i + 1) % s.count]; area += u.x * v.y - v.x * u.y }
+                        if area < 0 { s.reverse() }
+                    }
+                    p.addLines(between: s); p.closeSubpath()
+                }
                 if rings.count > 1 { holed[k, default: []].append(p) } else { areas[k] = p }
             } else {
                 let p = lines[k] ?? CGMutablePath(); lines[k] = p
