@@ -9,6 +9,9 @@ B=com.katsu.michinavi
 xcrun simctl privacy $ID grant location $B
 xcrun simctl location $ID set 35.2510,136.8130
 mkdir -p shots
+# Intel の Mac は遅いので、待つ時間を倍にする
+[ "$(uname -m)" = x86_64 ] && F=2 || F=1
+sleep() { command sleep $(($1 * F)); }
 # 関数の前に付けた値は sh だと後まで残るので、毎回消す
 run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP; unset SIMCTL_CHILD_DEMO_SEARCH SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN SIMCTL_CHILD_DEMO_TILE; }
 shot() { xcrun simctl io $ID screenshot shots/$1.png; }
@@ -18,10 +21,9 @@ if [ "$1" = place ]; then
   sleep 8; shot 1-home; sleep 4; shot 2-saved; sleep 9; shot 3-place
   exit 0
 fi
-# 地図は、遠く・近くと、暗い画面も見る
 # 電波が無い時（自前の地図・検索・道案内）。引数 own はここだけ撮る
 own() {
-  export SIMCTL_CHILD_DEMO_OWN=1; run; sleep 9; shot o1-home
+  export SIMCTL_CHILD_DEMO_OWN=1; run; sleep 20; shot o1-home
   export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.1712,136.8830,1500; run; sleep 11; shot o2-nagoya
   export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.12,136.92,60000; run; sleep 11; shot o3-far
   export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_SEARCH=名古屋城; run; sleep 9; shot o4-search
@@ -40,6 +42,7 @@ if [ "$1" = tile ]; then
   xcrun simctl list runtimes | sed 's/^/記録 /'; exit 0
 fi
 if [ "$1" = own ]; then own; exit 0; fi
+if [ "$1" = all ]; then own; fi
 run; sleep 14; shot 1-home
 export SIMCTL_CHILD_DEMO_AT=34.9835,137.1695,280 ; run; sleep 13; shot 2-chiban
 export SIMCTL_CHILD_DEMO_SET=1 ; run; sleep 5; shot 3-settings
