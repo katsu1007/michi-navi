@@ -47,7 +47,7 @@ struct RootView: View {
                     }
                     if !nav.online { Notice("電波がありません。スマホの中の地図で案内します。") }
                     if nav.guessing { Notice("現在地が届いていません。さっきの速さで進めています。") }
-                    if nav.outside { Notice("ここは、スマホの中の地図の外です（愛知県のまわりだけ入っています）。") }
+                    if nav.outside { Notice("ここの地図は、スマホに入っていません。岐阜県と三重県は、電波のある所で、設定の「オフラインの地図」から入れられます。") }
                     if let d = nav.cameraAhead { Notice("オービスの情報があります　\(NavText.shown(d))") }
                     if let n = nav.notice, nav.phase == .browse || nav.phase == .guide {
                         Notice(n)

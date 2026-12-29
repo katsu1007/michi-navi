@@ -203,7 +203,7 @@ struct Router: Sendable {
         if m >= 55 { return "\(x)\(d)方向 \(to)" }
         // 少しだけ曲がる時は、もっとまっすぐな道がほかにある時と、大きい道から外れる時だけ
         let rival = others.map { abs(Self.swing(h, r.leaving($0, over: 25))) }.min() ?? 180
-        let same = r.nameId(a) == r.nameId(b) && r.nameId(a) != 0
+        let same = r.sameName(a, b)
         if m >= 25, !same || rival < m { return "\(x)斜め\(d)方向 \(to)" }
         if rival < m - 5, !same, rival < 40 { return "\(x)斜め\(d)方向 \(to)" }
         return nil

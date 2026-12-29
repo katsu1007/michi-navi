@@ -10,6 +10,7 @@ struct MichiNaviApp: App {
                 .environmentObject(nav.search)
                 .environmentObject(nav.prefs)
                 .environmentObject(nav.saved)
+                .environmentObject(nav.regions)
                 .environment(\.locale, Locale(identifier: "ja_JP"))
         }
     }

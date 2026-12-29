@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""番号のデータを2つ作る（愛知県）。
-  python3 tools/make-numbers.py 23000-24.0a.zip 筆のgeojsonのフォルダ Resources
+"""番号のデータを、県ごとに2つ作る。
+  python3 tools/make-numbers.py 23000-24.0a.zip 筆のgeojsonのフォルダ Resources [-21]
+  （最後は名前に付ける物。愛知は無し、岐阜は -21、三重は -24）
 ・chiban.bin：土地ごとの地番（枝番つき）。法務省の登記所備付地図データを AIGID が GeoJSON にした物（aigid-moj-23xxx、2026年、CC BY）
 ・banchi.bin：街区ごとの番地。国交省「街区レベル位置参照情報」https://nlftp.mlit.go.jp/isj/dls/data/24.0a/23000-24.0a.zip
   （住居表示の街区は Apple の地図に元から出るので入れない。chiban.bin にある番号も抜く）
@@ -12,7 +13,7 @@
   / 点: u16緯度 u16経度(マスの中の 1e-6度) u16番号の数 u16枝番(0＝無し) / u32番号...
 """
 import collections, csv, glob, io, json, math, os, re, statistics, struct, sys, zipfile
-src, folder, out = sys.argv[1:4]
+src, folder, out = sys.argv[1:4]; tail = sys.argv[4] if len(sys.argv) > 4 else ''
 KAN = '〇一二三四五六七八九'
 def kan(n): return KAN[n] if n < 10 else ('' if n < 20 else KAN[n // 10]) + '十' + (KAN[n % 10] if n % 10 else '')
 def norm(s):
@@ -77,7 +78,7 @@ for (c, t), L in lots.items():
     alld += d; good += L
     for n, _, p in L: covered[(c, t, n)].append(p)
 alld.sort()
-print('地番', len(good), '外した町', len(badt), sum(b[2] for b in badt), [(b[0][-5:], *b[1:]) for b in badt], '\n比べられない町の分', unk,
+if alld: print('地番', len(good), '外した町', len(badt), sum(b[2] for b in badt), [(b[0][-5:], *b[1:]) for b in badt], '\n比べられない町の分', unk,
       '比べた数', len(alld), 'ずれの真ん中 m', round(alld[len(alld) // 2]), '9割', round(alld[int(len(alld) * .9)]))
 
 def write(path, pts):
@@ -90,10 +91,10 @@ def write(path, pts):
         head.append(struct.pack('<iiII', *k, pos, len(cells[k]))); body.append(b); pos += len(b)
     open(path, 'wb').write(b'BAN1' + struct.pack('<I', len(cells)) + b''.join(head + body))
     print(os.path.basename(path), '点', len(pts), 'MB', round(pos / 1e6, 1))
-write(os.path.join(out, 'chiban.bin'), [(p, b, [n]) for n, b, p in good])
+write(os.path.join(out, f'chiban{tail}.bin'), [(p, b, [n]) for n, b, p in good])
 group = collections.defaultdict(set); cut = 0
 for k, p in mlit:
     if k in covered: cut += 1; continue
     group[(round(p[0], 6), round(p[1], 6))].add(k[2])
 print('まとめた番号から抜いた', cut, '外した', dict(skip))
-write(os.path.join(out, 'banchi.bin'), [(p, 0, sorted(v)) for p, v in group.items()])
+write(os.path.join(out, f'banchi{tail}.bin'), [(p, 0, sorted(v)) for p, v in group.items()])

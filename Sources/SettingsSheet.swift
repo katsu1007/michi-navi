@@ -4,6 +4,7 @@ struct SettingsSheet: View {
     @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var search: SearchModel
     @EnvironmentObject var nav: NavModel
+    @EnvironmentObject var regions: RegionStore
     @Environment(\.dismiss) private var dismiss
     @State private var asking = false
     @State private var voices = Voice.list()
@@ -57,7 +58,14 @@ struct SettingsSheet: View {
                     Toggle("高速道路を使わない", isOn: $prefs.avoidHighways)
                     Toggle("いつも北を上にする", isOn: $prefs.northUp)
                 } header: { Text("案内") } footer: {
-                    Text("車線・制限速度・オービスは愛知県だけです。みんなで作っている地図のデータなので、抜けや古い所があります。車線は、右に曲がる時は右側、左に曲がる時は左側をお知らせします（どの車線が右折専用かまでは、ほとんどの道で分かりません）。実際の標識に従ってください。移動式のオービスは入っていません。")
+                    Text("オービスは愛知・岐阜・三重です。車線と制限速度は、「オフラインの地図」に入っている県だけ出ます。みんなで作っている地図のデータなので、抜けや古い所があります。車線は、右に曲がる時は右側、左に曲がる時は左側をお知らせします（どの車線が右折専用かまでは、ほとんどの道で分かりません）。実際の標識に従ってください。移動式のオービスは入っていません。")
+                }
+                Section {
+                    NavigationLink { RegionsPage() } label: {
+                        LabeledContent("オフラインの地図") { Text((["愛知県"] + regions.installed.map(\.name)).joined(separator: "・")) }
+                    }
+                } footer: {
+                    Text("電波が無い所では、スマホの中に入っている地図・検索・道案内に自動で切り替わります。その間は、渋滞と天気は出ません。ほかの県は、ここから入れられます。")
                 }
                 Section {
                     Picker("画面の色", selection: $prefs.look) {
@@ -66,10 +74,10 @@ struct SettingsSheet: View {
                     Toggle("いつも自前の地図を使う", isOn: $prefs.ownMap)
                     Toggle("航空写真", isOn: $prefs.photo)
                     Toggle("渋滞", isOn: $prefs.traffic)
-                    Toggle("番地（愛知県だけ）", isOn: $prefs.banchi)
+                    Toggle("番地（愛知・岐阜・三重）", isOn: $prefs.banchi)
                     Toggle("天気", isOn: $prefs.weather)
                 } header: { Text("地図") } footer: {
-                    Text("電波が無い所では、スマホの中に入っている自前の地図・検索・道案内に自動で切り替わります（愛知県のまわりだけ）。その間は、渋滞と天気は出ません。\n番地は、地図を大きく拡大すると出ます。「33-5」の形は土地の番号で、家の住所と違うことがあります。「10〜13・25」の形は、近くの番地をまとめたものです。")
+                    Text("番地は、地図を大きく拡大すると出ます。「33-5」の形は土地の番号で、家の住所と違うことがあります。「10〜13・25」の形は、近くの番地をまとめたものです。")
                 }
                 Section {
                     Button("履歴をすべて消す", role: .destructive) { asking = true }
@@ -83,7 +91,7 @@ struct SettingsSheet: View {
                     土地の番号：「登記所備付地図データ」（法務省）を（一社）社会基盤情報流通推進協議会が変換したデータ（CC BY 4.0・2026年）を加工して作成
                     https://www.geospatial.jp/ckan/organization/moj-mapdata
 
-                    まとめた番地：「街区レベル位置参照情報」国土交通省（2025年・23_2025.csv）を加工して作成
+                    まとめた番地：「街区レベル位置参照情報」国土交通省（2025年・21_2025.csv・23_2025.csv・24_2025.csv）を加工して作成
 
                     自前の地図・道・制限速度・オービス：© OpenStreetMap contributors（ODbL）
                     https://www.openstreetmap.org/copyright

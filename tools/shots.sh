@@ -44,12 +44,12 @@ if [ "$1" = tile ]; then
 fi
 # 保存した場所の名前を、本当に押して変える
 taps() {
-  xcodebuild test -project MichiNavi.xcodeproj -scheme Taps -destination "id=$ID" -resultBundlePath r.xcresult -quiet || BAD=1
+  xcodebuild test -project MichiNavi.xcodeproj -scheme Taps ${1:+-only-testing:Taps/Taps/$1} -destination "id=$ID" -resultBundlePath r.xcresult -quiet || BAD=1
   xcrun xcresulttool export attachments --path r.xcresult --output-path att || true
   python3 -c "import json,shutil
 for t in json.load(open('att/manifest.json')):
   for a in t['attachments']:
-    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('n1','n2','n3','n4','x-') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
+    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
   xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | grep -E "failureText|result|passedTests"
   [ -z "$BAD" ] && echo "記録 押す試験は合格" || echo "記録 押す試験は不合格"
 }
@@ -80,6 +80,12 @@ bugs() {
 }
 if [ "$1" = fix ]; then north; bugs; taps; exit 0; fi
 if [ "$1" = own ]; then own; exit 0; fi
+# 地域のダウンロードと、岐阜の番地
+if [ "$1" = area ]; then
+  export SIMCTL_CHILD_DEMO_AT=35.298866,137.168668,280; run; sleep 13; shot g1-kasahara
+  export SIMCTL_CHILD_DEMO_AT=34.956984,136.590680,280; run; sleep 13; shot g2-yokkaichi
+  taps testRegion; ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"; exit 0
+fi
 if [ "$1" = koe ]; then
   export SIMCTL_CHILD_DEMO_SET=1; run; sleep 12; shot v1-settei
   grep "声 " "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" | sed 's/^/記録 /'

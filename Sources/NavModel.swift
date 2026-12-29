@@ -68,16 +68,16 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var cameraAhead: Double?
 
     let prefs: Prefs
-    let roads = Bundle.main.url(forResource: "roads", withExtension: "bin")
-        .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(Roads.init)
-    private lazy var cameras = roads?.cameras ?? []
-    private var roadGuide: RoadGuide?
+    /// アプリに入っている愛知と、ダウンロードした地域を合わせた物
+    @Published private(set) var roads: Roads?
+    private(set) var mapData: MapData?
+    let regions = RegionStore()
+    private var cameras: [Roads.Camera] = []
+    private var roadGuide: RoadGuide?, guideRoads: Roads?
     private var line: Int?
     private var memo = CameraMemo()
     /// 曲がる前に寄っておく側（true＝左）
     @Published private(set) var side: Bool?
-    let mapData = Bundle.main.url(forResource: "map", withExtension: "bin")
-        .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(MapData.init)
     let link = Link()
     @Published private(set) var online = true
     /// 自前の地図を出すか
@@ -112,7 +112,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         prefs = p
         voice = Voice(p)
         super.init()
-        search.data = mapData
+        regions.changed = { [weak self] in self?.loadData() }
+        loadData()
         link.$online.receive(on: DispatchQueue.main).sink { [weak self] ok in self?.linkChanged(ok) }.store(in: &bag)
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
@@ -123,6 +124,16 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
         // 案内していない時のオービスの声も、最初から大きい声で言えるように
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.voice.warm() }
+    }
+
+    private func loadData() {
+        func own(_ n: String) -> Data? { Bundle.main.url(forResource: n, withExtension: "bin").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) } }
+        let more = regions.data()
+        mapData = own("map").flatMap { MapData([$0] + more.map(\.map)) }
+        roads = own("roads").flatMap { Roads([$0] + more.map(\.roads)) }
+        search.data = mapData
+        cameras = roads?.cameras ?? []
+        line = nil       // 道の番号が変わるので、探し直す（案内中のルートは、引いた時のデータのまま見る）
     }
 
     var route: RouteChoice? { phase == .guide ? current : choices.first { $0.id == chosen } }
@@ -156,7 +167,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         lastFix = Date()
         lastStep = l.timestamp
         if guessing { guessing = false }
-        let out = offlineMap && !MapData.covers(GeoPoint(l.coordinate))
+        let out = offlineMap && !(mapData?.covers(GeoPoint(l.coordinate)) ?? false)
         if out != outside { outside = out }
         if waiting { waiting = false; if phase == .place || phase == .choose { load() } }
         weather(l)
@@ -225,7 +236,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     // MARK: 道のデータ
 
     private func onRoute(_ u: GuidanceTracker.Update, _ v: Double) {
-        guard let r = roads, let g = roadGuide, u.snapped != nil else { lanes = nil; side = nil; limit = 0; cameraAhead = nil; return }
+        guard let r = guideRoads, let g = roadGuide, u.snapped != nil else { lanes = nil; side = nil; limit = 0; cameraAhead = nil; return }
         let fast = v > 19.4
         lanes = prefs.lanes ? g.lanes(u.along, reach: fast ? 800 : 350) : nil
         side = prefs.lanes && lanes == nil ? g.side(u.along)?.left : nil
@@ -297,7 +308,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 guard mine == ticket else { return }
                 choices = r
                 chosen = r.first?.id
-                if r.isEmpty { notice = online ? "ルートが見つかりませんでした。" : "電波が無く、スマホの中の地図でも道が見つかりませんでした（愛知県のまわりだけ使えます）。" }
+                if r.isEmpty { notice = online ? "ルートが見つかりませんでした。" : "電波が無く、スマホの中の地図でも道が見つかりませんでした（入っている地域だけ使えます）。" }
             } catch {
                 guard mine == ticket else { return }
                 notice = "ルートを出せませんでした。もう一度お試しください。"
@@ -415,7 +426,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 guard self.current?.id == id else { return }
                 // 着く時刻は今のまま、減り方だけを道ごとの速さに替える
                 let at = self.guide?.along ?? 0, old = self.rest(at), new = g.seconds(from: at)
-                if new > 1 { self.pace *= old / new; self.roadGuide = g }
+                if new > 1 { self.pace *= old / new; self.roadGuide = g; self.guideRoads = data }
                 self.tracker?.sides = g.sides
             }
         }

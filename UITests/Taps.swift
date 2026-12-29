@@ -24,6 +24,44 @@ final class Taps: XCTestCase {
         app.alerts.buttons["変える"].tap()
     }
 
+    /// 設定から三重県の地図を本当にダウンロードして、電波なしで津の地図と道案内を出し、最後に消す
+    func testRegion() {
+        continueAfterFailure = false
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launch()
+        tap(app.buttons["設定"], "下の「設定」")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'オフラインの地図'")).firstMatch
+        for _ in 0..<4 where !row.waitForExistence(timeout: 8) || !row.isHittable { app.swipeUp() }
+        tap(row, "「オフラインの地図」")
+        XCTAssertTrue(app.buttons["岐阜県の地図を入れる"].waitForExistence(timeout: 60), "地域の一覧が出ない")
+        shot("a1-list")
+        // 途中でやめると、入れる前に戻る
+        tap(app.buttons["岐阜県の地図を入れる"], "岐阜の「入れる」")
+        shot("a2-down")
+        if app.buttons["やめる"].exists {
+            app.buttons["やめる"].firstMatch.tap()
+            if !app.buttons["岐阜県の地図を入れる"].waitForExistence(timeout: 30) { shot("x-yameru"); XCTAssertTrue(app.buttons["岐阜県の地図を消す"].exists, "やめた後の表示がおかしい") }
+        }
+        tap(app.buttons["三重県の地図を入れる"], "三重の「入れる」")
+        if !app.buttons["三重県の地図を消す"].waitForExistence(timeout: 300) { shot("x-shippai"); XCTFail("三重県の地図が入らない") }
+        shot("a3-done")
+        app.terminate()
+        app.launchEnvironment = ["DEMO_OWN": "1", "DEMO_AT": "34.7341,136.5103,2500"]
+        app.launch(); sleep(12); shot("a4-tsu")
+        app.terminate()
+        app.launchEnvironment = ["DEMO_OWN": "1", "DEMO_TO": "34.7341,136.5103"]
+        app.launch(); sleep(25); shot("a5-route")
+        app.terminate()
+        app.launchEnvironment = ["DEMO_SET": "1"]
+        app.launch()
+        for _ in 0..<4 where !row.waitForExistence(timeout: 8) || !row.isHittable { app.swipeUp() }
+        tap(row, "「オフラインの地図」")
+        tap(app.buttons["三重県の地図を消す"], "三重のごみ箱")
+        tap(app.buttons["消す"], "確かめの「消す」")
+        XCTAssertTrue(app.buttons["三重県の地図を入れる"].waitForExistence(timeout: 30), "消した後も残っている")
+        shot("a6-gone")
+    }
+
     func testRename() {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]

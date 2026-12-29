@@ -90,8 +90,10 @@ struct MapView: UIViewRepresentable {
         private var places: [ObjectIdentifier: Place] = [:]
         private var back: Task<Void, Never>?
         private var numbers: [BanchiAnnotation] = []
-        private static func load(_ n: String) -> BanchiStore? {
-            Bundle.main.url(forResource: n, withExtension: "bin").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(BanchiStore.init)
+        /// 愛知・岐阜・三重（番号の無い物が愛知）
+        private static func load(_ n: String) -> [BanchiStore] {
+            [n, n + "-21", n + "-24"].compactMap { Bundle.main.url(forResource: $0, withExtension: "bin") }
+                .compactMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.compactMap(BanchiStore.init)
         }
         private lazy var blocks = Self.load("banchi")
         private lazy var lots = Self.load("chiban")
@@ -133,6 +135,7 @@ struct MapView: UIViewRepresentable {
         // MARK: 自前の地図
 
         private var ownMap: OfflineOverlay?
+        private var ownData: MapData?
         private var names: [LabelAnnotation] = []
         private func ownSync(_ m: MKMapView) {
             let on = nav.offlineMap && !nav.prefs.photo || nav.offlineMap && !nav.online, dark = m.traitCollection.userInterfaceStyle == .dark
@@ -144,9 +147,11 @@ struct MapView: UIViewRepresentable {
                 m.removeAnnotations(names); names = []
                 return
             }
-            if ownMap?.dark == dark { return }
             guard let d = nav.mapData, let r = nav.roads else { return }
+            if ownMap?.dark == dark, ownData === d { return }
             if let o = ownMap { m.removeOverlay(o) }
+            // 地域を入れた・消した時は、名前の番号も変わるので出し直す
+            if ownData !== d { m.removeAnnotations(names); names = []; ownData = d }
             let o = OfflineOverlay(d, r, dark: dark)
             ownMap = o
             // Apple の字も隠す。道の線は、その上に引き直す
@@ -195,9 +200,9 @@ struct MapView: UIViewRepresentable {
             let far = m.camera.centerCoordinateDistance
             if nav.prefs.banchi, !driving, far < 1100 {
                 let r = m.region
-                func find(_ s: BanchiStore?) -> [BanchiPoint] {
-                    s?.points(south: r.center.latitude - r.span.latitudeDelta / 2, west: r.center.longitude - r.span.longitudeDelta / 2,
-                              north: r.center.latitude + r.span.latitudeDelta / 2, east: r.center.longitude + r.span.longitudeDelta / 2, limit: 700) ?? []
+                func find(_ s: [BanchiStore]) -> [BanchiPoint] {
+                    s.flatMap { $0.points(south: r.center.latitude - r.span.latitudeDelta / 2, west: r.center.longitude - r.span.longitudeDelta / 2,
+                              north: r.center.latitude + r.span.latitudeDelta / 2, east: r.center.longitude + r.span.longitudeDelta / 2, limit: 700) }
                 }
                 // 土地ごとの番号は細かいので、もう少し近づいてから
                 want = (far < 600 ? find(lots) : []) + find(blocks)

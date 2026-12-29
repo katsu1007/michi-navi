@@ -105,6 +105,21 @@ if let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/banchi.bin")
     ok(near(35.215266, 136.788612).contains(68), "白山町68")
     ok(b.points(south: 35.6, west: 139.7, north: 35.61, east: 139.71).isEmpty, "愛知の外は空")
 } else { ok(false, "番地のデータを読む") }
+// 岐阜・三重。答えは国交省の元の表から（笠原町853・伊佐美900・東日野町1772・安部田1976）
+for (f, la, lo, n) in [("21", 35.298866, 137.168668, 853), ("21", 35.527805, 136.781166, 900), ("24", 34.956984, 136.590680, 1772), ("24", 34.595356, 136.061887, 1976)] {
+    let S = ["banchi-\(f)", "chiban-\(f)"].compactMap { try? Data(contentsOf: URL(fileURLWithPath: "Resources/\($0).bin")) }.compactMap(BanchiStore.init)
+    // 土地ごとの番号がある所は、まとめた番号の代わりにそちらが出る
+    let hit = S.flatMap { $0.points(south: la - 0.003, west: lo - 0.003, north: la + 0.003, east: lo + 0.003, limit: 9999) }.contains { $0.numbers.contains(n) }
+    ok(hit, "県\(f)の番地 \(n)")
+}
+// 地域の一覧
+do {
+    func list(_ id: String, _ file: String) -> Data {
+        Data("{\"format\":1,\"date\":\"20261229\",\"regions\":[{\"id\":\"\(id)\",\"name\":\"三重県\",\"files\":[{\"kind\":\"map\",\"file\":\"\(file)\",\"size\":10400000,\"raw\":20000000,\"sha256\":\"a\"},{\"kind\":\"roads\",\"file\":\"b.z\",\"size\":1,\"raw\":2,\"sha256\":\"b\"}]}]}".utf8)
+    }
+    ok(RegionList.read(list("mie", "mie-map-20261229.z")).map { RegionList.megabytes($0.regions[0].size) } == "10MB", "地域の一覧を読む")
+    ok(RegionList.read(list("../mie", "a.z")) == nil && RegionList.read(list("mie", "../../a.z")) == nil && RegionList.read(Data("<html>".utf8)) == nil, "おかしい一覧は読まない")
+}
 ok(NavText.phrase(Maneuver(along: 0, text: "下津で右方向 県道62号（名古屋方面）へ", kind: .right)) == "下津で右方向、県道62号、名古屋方面へ", "声の文の切れ目")
 // 道が重なる所：輪を回って、同じ場所の上をもう一度通る
 do {
@@ -197,5 +212,41 @@ if let d = try? Data(contentsOf: URL(fileURLWithPath: "Resources/map.bin"), opti
     m.shapes(south: 34.6, west: 136.7, north: 35.4, east: 137.8, near: false, want: { _ in true }) { _, _ in n += 1 }
     ok(n > 5000, "引いた時の地図 \(n)")
 } else { print("地図のデータが無いので、地図のテストは飛ばした") }
+// ダウンロードする地域とつなぐ（tools/fetch-maps.py で取ってくる）
+do {
+    func bin(_ n: String) -> Data? { try? Data(contentsOf: URL(fileURLWithPath: "Resources/\(n).bin"), options: .mappedIfSafe) }
+    if let a = bin("roads"), let g = bin("extra/gifu-roads"), let m = bin("extra/mie-roads"), let am = bin("map"), let gm = bin("extra/gifu-map"), let mm = bin("extra/mie-map"),
+       let one = Roads(a), let all = Roads([a, g, m]), let maps = MapData([am, gm, mm]), let own = MapData(am) {
+        ok(Roads([a, Data("x".utf8)]) == nil && all.edges > one.edges, "道 \(one.edges) → \(all.edges)")
+        ok(all.cameras.count == one.cameras.count && one.cameras.count >= 10, "オービスは初めから全部入っている \(one.cameras.count)")
+        var loose = 0
+        for i in stride(from: 0, to: all.edges, by: 499) {
+            if all.shape(i << 1).last != all.at(all.end(i << 1)) { loose += 1 }
+            for k in all.outRange(all.end(i << 1)) where all.start(all.out(k)) != all.end(i << 1) { loose += 1 }
+        }
+        ok(loose == 0, "つないだ後の道のつながり \(loose)")
+        let nagoya = GeoPoint(lat: 35.1709, lon: 136.8815), gifu = GeoPoint(lat: 35.4095, lon: 136.7565), tsu = GeoPoint(lat: 34.7341, lon: 136.5103)
+        let takayama = GeoPoint(lat: 36.1412, lon: 137.2513), owase = GeoPoint(lat: 34.0707, lon: 136.1910), iga = GeoPoint(lat: 34.7670, lon: 136.1300)
+        for (p, q, n, km, min) in [(nagoya, gifu, "名古屋→岐阜", 28.0...50, 25.0...75), (nagoya, tsu, "名古屋→津", 60...90, 45...110), (nagoya, takayama, "名古屋→高山", 140...190, 100...200),
+                                   (gifu, tsu, "岐阜→津", 75...120, 60...150), (takayama, owase, "高山→尾鷲", 280...370, 200...380), (iga, gifu, "伊賀→岐阜", 90...150, 70...170)] {
+            let t = Date()
+            guard let x = Router(roads: all).find(from: p, course: nil, to: q) else { ok(false, "\(n) が見つかる"); continue }
+            let s = Date().timeIntervalSince(t), plan = RoutePlan(steps: x.steps), gd = RoadGuide(plan, all)
+            print(n, Int(x.length / 1000), "km", Int(x.time / 60), "分", String(format: "計算 %.2f秒", s))
+            ok(km.contains(x.length / 1000) && min.contains(x.time / 60), "\(n) の距離と時間")
+            ok(abs(plan.length - x.length) < 100 && plan.points.last!.distance(to: q) < 350, "\(n) の線がつながる")
+            ok(abs(gd.seconds(from: 0) - x.time) < x.time * 0.15, "\(n) の道が分かる \(Int(gd.seconds(from: 0)))/\(Int(x.time))")
+        }
+        ok(own.covers(nagoya) && !own.covers(tsu) && !own.covers(takayama), "愛知だけの時の範囲")
+        ok([nagoya, gifu, tsu, takayama, owase, iga].allSatisfy(maps.covers) && !maps.covers(GeoPoint(lat: 34.6937, lon: 135.5023)), "三県の範囲")
+        ok(maps.search("尾鷲駅", near: nagoya).first.map { $0.at.distance(to: owase) < 3000 } ?? false, "三重の名前で探す")
+        ok(maps.search("高山駅", near: nagoya).contains { $0.at.distance(to: takayama) < 1500 }, "岐阜の名前で探す")
+        // 県境の粗いマスを2回描かない・県境の両側に道がある
+        var seen: [String: Int] = [:]
+        maps.shapes(south: 35.2, west: 136.5, north: 35.5, east: 136.9, near: false, want: { $0 == 1 }) { _, r in seen["\(r[0].count) \(r[0][0].lat) \(r[0][0].lon)", default: 0] += 1 }
+        ok(seen.values.allSatisfy { $0 <= 2 }, "引いた地図で同じ形を何度も描かない \(seen.values.max() ?? 0)")
+        ok(all.inside(south: 35.42, west: 136.8, north: 35.44, east: 136.82).count > 200 && one.inside(south: 35.44, west: 136.8, north: 35.46, east: 136.82).isEmpty, "箱の外の道")
+    } else { print("岐阜・三重のデータが無いので、つなぐテストは飛ばした") }
+}
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")

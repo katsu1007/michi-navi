@@ -63,11 +63,7 @@ struct MapPainter {
         let f = UIGraphicsImageRendererFormat()
         f.scale = min(2, p.contentScaleFactor)
         f.opaque = true
-        // データの外は、地面の色だけ
-        let a = MKMapPoint(CLLocationCoordinate2D(latitude: 35.6, longitude: 136.5)), b = MKMapPoint(CLLocationCoordinate2D(latitude: 34.4, longitude: 138))
-        let inside = rect.intersects(MKMapRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
         return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: f).pngData {
-            guard inside else { $0.cgContext.setFillColor(c.land); $0.cgContext.fill(CGRect(x: 0, y: 0, width: size, height: size)); return }
             paint($0.cgContext, rect, size / side, size)
         }
     }

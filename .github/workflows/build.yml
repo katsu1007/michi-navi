@@ -14,9 +14,9 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
-      - run: sh tools/fetch-data.sh
+      - run: sh tools/fetch-data.sh && python3 tools/fetch-maps.py Resources/extra
       - name: 案内の計算のテスト
-        run: swiftc Core/*.swift Tests/main.swift -o t && ./t
+        run: swiftc -O Core/*.swift Tests/main.swift -o t && ./t
   # Mac の時間は無料の分が限られる。コミットの文に [画面] で画面を撮る、[IPA] で配るファイルを作る（かつが「作って」と言った時だけ）
   app:
     needs: test
@@ -29,7 +29,7 @@ jobs:
       - run: sh tools/fetch-data.sh
       - run: curl -sSLf --retry 3 -o x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip && unzip -q x.zip -d xg && ./xg/xcodegen/bin/xcodegen generate
       - name: 組み立てて画面を撮る
-        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || contains(github.event.head_commit.message, '[画面:絵]') && 'tile' || contains(github.event.head_commit.message, '[画面:声]') && 'koe' || contains(github.event.head_commit.message, '[画面:直し]') && 'fix' || contains(github.event.head_commit.message, '[画面:全部]') && 'all' || '' }}
+        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || contains(github.event.head_commit.message, '[画面:絵]') && 'tile' || contains(github.event.head_commit.message, '[画面:声]') && 'koe' || contains(github.event.head_commit.message, '[画面:直し]') && 'fix' || contains(github.event.head_commit.message, '[画面:地域]') && 'area' || contains(github.event.head_commit.message, '[画面:全部]') && 'all' || '' }}
       - name: 画面を置く
         if: always()
         run: |

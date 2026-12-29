@@ -2,107 +2,172 @@ import Foundation
 
 /// 道のデータ（Resources/roads.bin。OpenStreetMap から tools/make-roads.py で作る。形もそこに書いてある）
 /// 線は「道の番号<<1 | 逆向き」の番号で呼ぶ
+/// 地域ごとのデータをいくつでも渡せる。番号はつないで1つに見せ、県境の点は OpenStreetMap の番号で同じ点にまとめる
 final class Roads: @unchecked Sendable {
-    private let keep: NSData
-    private let p: UnsafeRawPointer
-    let nodes: Int, edges: Int, cells: Int, bans: Int, cameraCount: Int
-    private let oAdj, oEdge, oShape, oCell, oList, oBan, oOff, oText, oCam: Int
+    private final class Part {
+        let keep: NSData
+        let p: UnsafeRawPointer
+        let nodes: Int, adj: Int, edges: Int, cells: Int, bans: Int, texts: Int, cams: Int, border: Int
+        let oAdj, oEdge, oShape, oCell, oList, oBan, oOff, oText, oCam: Int
+        /// ほかの地域とつないだ時の、番号の始まり
+        var node0 = 0, adj0 = 0, edge0 = 0, text0 = 0
 
-    init?(_ data: Data) {
-        guard data.count > 60, data.prefix(4) == Data("ROD1".utf8) else { return nil }
-        keep = data as NSData
-        p = keep.bytes
-        let q = p
-        let h = (0..<14).map { Int(q.loadUnaligned(fromByteOffset: 4 + $0 * 4, as: UInt32.self)) }
-        nodes = h[0]; edges = h[2]; cells = h[4]; bans = h[6]; cameraCount = h[9]
-        oAdj = 60 + (h[0] + 1) * 16
-        oEdge = oAdj + h[1] * 4
-        oShape = oEdge + h[2] * 36
-        oCell = oShape + h[3] * 4
-        oList = oCell + h[4] * 16
-        oBan = oList + h[5] * 4
-        oOff = oBan + h[6] * 8
-        oText = oOff + (h[7] + 1) * 4
-        oCam = oText + h[8]
-        guard data.count == oCam + h[9] * 12 else { return nil }
+        init?(_ data: Data) {
+            guard data.count > 60, data.prefix(4) == Data("ROD1".utf8) else { return nil }
+            keep = data as NSData
+            p = keep.bytes
+            let q = p
+            let h = (0..<14).map { Int(q.loadUnaligned(fromByteOffset: 4 + $0 * 4, as: UInt32.self)) }
+            nodes = h[0]; adj = h[1]; edges = h[2]; cells = h[4]; bans = h[6]; texts = h[7]; cams = h[9]; border = h[10]
+            oAdj = 60 + (h[0] + 1) * 16
+            oEdge = oAdj + h[1] * 4
+            oShape = oEdge + h[2] * 36
+            oCell = oShape + h[3] * 4
+            oList = oCell + h[4] * 16
+            oBan = oList + h[5] * 4
+            oOff = oBan + h[6] * 8
+            oText = oOff + (h[7] + 1) * 4
+            oCam = oText + h[8]
+            guard data.count == oCam + h[9] * 12 + h[10] * 8 else { return nil }
+        }
+        @inline(__always) func u32(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: UInt32.self)) }
+        @inline(__always) func i32(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: Int32.self)) }
+        @inline(__always) func u16(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: UInt16.self)) }
+        @inline(__always) func i16(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: Int16.self)) }
+        @inline(__always) func u8(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: UInt8.self)) }
+        func text(_ i: Int) -> String {
+            guard i > 0 else { return "" }
+            let a = u32(oOff + i * 4), b = u32(oOff + i * 4 + 4)
+            return String(decoding: UnsafeRawBufferPointer(start: p + oText + a, count: b - a), as: UTF8.self)
+        }
+        func osm(_ n: Int) -> UInt64 { p.loadUnaligned(fromByteOffset: oCam + cams * 12 + n * 8, as: UInt64.self) }
+        func cell(_ x: Int, _ y: Int) -> Range<Int> {
+            var lo = 0, hi = cells
+            while lo < hi {
+                let m = (lo + hi) / 2, a = i32(oCell + m * 16), b = i32(oCell + m * 16 + 4)
+                if (a, b) < (x, y) { lo = m + 1 } else { hi = m }
+            }
+            guard lo < cells, i32(oCell + lo * 16) == x, i32(oCell + lo * 16 + 4) == y else { return 0..<0 }
+            let s = u32(oCell + lo * 16 + 8)
+            return s..<(s + u32(oCell + lo * 16 + 12))
+        }
     }
+    private let parts: [Part]
+    let nodes: Int, edges: Int
+    private let adjs: Int
+    /// 県境の点。同じ点は、先の地域の番号にまとめる
+    private var same: [Int: Int] = [:]
+    private var joined: [Int: Range<Int>] = [:]
+    private var extra: [Int] = []
 
-    @inline(__always) private func u32(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: UInt32.self)) }
-    @inline(__always) private func i32(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: Int32.self)) }
-    @inline(__always) private func u16(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: UInt16.self)) }
-    @inline(__always) private func i16(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: Int16.self)) }
-    @inline(__always) private func u8(_ o: Int) -> Int { Int(p.loadUnaligned(fromByteOffset: o, as: UInt8.self)) }
-    private func text(_ i: Int) -> String {
-        guard i > 0 else { return "" }
-        let a = u32(oOff + i * 4), b = u32(oOff + i * 4 + 4)
-        return String(decoding: UnsafeRawBufferPointer(start: p + oText + a, count: b - a), as: UTF8.self)
+    convenience init?(_ data: Data) { self.init([data]) }
+    init?(_ list: [Data]) {
+        let ps = list.compactMap(Part.init)
+        guard !ps.isEmpty, ps.count == list.count else { return nil }
+        var n = 0, a = 0, e = 0, t = 0
+        for q in ps { q.node0 = n; q.adj0 = a; q.edge0 = e; q.text0 = t; n += q.nodes; a += q.adj; e += q.edges; t += q.texts }
+        parts = ps; nodes = n; adjs = a; edges = e
+        guard ps.count > 1 else { return }
+        var first: [UInt64: Int] = [:], groups: [Int: [(Part, Int)]] = [:]
+        for q in ps {
+            for i in 0..<q.border {
+                let id = q.osm(i), g = q.node0 + i
+                if let c = first[id] { same[g] = c } else { first[id] = g }
+                groups[first[id]!, default: []].append((q, i))
+            }
+        }
+        for (c, m) in groups where m.count > 1 {
+            let s = extra.count
+            for (q, i) in m {
+                for k in q.u32(68 + i * 16)..<q.u32(84 + i * 16) { extra.append(q.u32(q.oAdj + k * 4) + q.edge0 << 1) }
+            }
+            joined[c] = (adjs + s)..<(adjs + extra.count)
+        }
+    }
+    @inline(__always) private func find(_ i: Int, _ base: (Part) -> Int) -> Part {
+        var k = parts.count - 1
+        while k > 0, i < base(parts[k]) { k -= 1 }
+        return parts[k]
+    }
+    @inline(__always) private func ofNode(_ n: Int) -> Part { parts.count == 1 ? parts[0] : find(n) { $0.node0 } }
+    @inline(__always) private func ofEdge(_ i: Int) -> Part { parts.count == 1 ? parts[0] : find(i) { $0.edge0 } }
+    @inline(__always) private func global(_ q: Part, _ i: Int) -> Int {
+        i < q.border && !same.isEmpty ? same[q.node0 + i] ?? q.node0 + i : q.node0 + i
     }
 
     // MARK: 点と線
 
-    func at(_ n: Int) -> GeoPoint { GeoPoint(lat: Double(i32(60 + n * 16)) / 1e6, lon: Double(i32(64 + n * 16)) / 1e6) }
-    func signal(_ n: Int) -> Bool { u32(72 + n * 16) & 1 == 1 }
-    func crossing(_ n: Int) -> String { text(u32(72 + n * 16) >> 1) }
+    func at(_ n: Int) -> GeoPoint {
+        let q = ofNode(n), o = 60 + (n - q.node0) * 16
+        return GeoPoint(lat: Double(q.i32(o)) / 1e6, lon: Double(q.i32(o + 4)) / 1e6)
+    }
+    func signal(_ n: Int) -> Bool { let q = ofNode(n); return q.u32(72 + (n - q.node0) * 16) & 1 == 1 }
+    func crossing(_ n: Int) -> String { let q = ofNode(n); return q.text(q.u32(72 + (n - q.node0) * 16) >> 1) }
     /// その点から通れる線
-    func outRange(_ n: Int) -> Range<Int> { u32(68 + n * 16)..<u32(84 + n * 16) }
-    @inline(__always) func out(_ i: Int) -> Int { u32(oAdj + i * 4) }
+    func outRange(_ n: Int) -> Range<Int> {
+        let q = ofNode(n), i = n - q.node0
+        if i < q.border, let r = joined[n] { return r }
+        return (q.adj0 + q.u32(68 + i * 16))..<(q.adj0 + q.u32(84 + i * 16))
+    }
+    func out(_ i: Int) -> Int {
+        if i >= adjs { return extra[i - adjs] }
+        let q = parts.count == 1 ? parts[0] : find(i) { $0.adj0 }
+        return q.u32(q.oAdj + (i - q.adj0) * 4) + q.edge0 << 1
+    }
 
-    private func e(_ d: Int) -> Int { oEdge + (d >> 1) * 36 }
-    func start(_ d: Int) -> Int { u32(e(d) + (d & 1) * 4) }
-    func end(_ d: Int) -> Int { u32(e(d) + (1 - d & 1) * 4) }
-    func kind(_ d: Int) -> Int { u8(e(d) + 14) }
-    func flags(_ d: Int) -> Int { u8(e(d) + 15) }
-    func length(_ d: Int) -> Double { Double(u32(e(d) + 16)) / 10 }
-    func name(_ d: Int) -> String { text(u32(e(d) + 20)) }
-    func ref(_ d: Int) -> String { text(u32(e(d) + 24)) }
-    func nameId(_ d: Int) -> Int { u32(e(d) + 20) }
-    func limit(_ d: Int) -> Int { u8(e(d) + 28 + (d & 1)) }
+    @inline(__always) private func e(_ d: Int) -> (Part, Int) { let q = ofEdge(d >> 1); return (q, q.oEdge + (d >> 1 - q.edge0) * 36) }
+    func start(_ d: Int) -> Int { let (q, o) = e(d); return global(q, q.u32(o + (d & 1) * 4)) }
+    func end(_ d: Int) -> Int { let (q, o) = e(d); return global(q, q.u32(o + (1 - d & 1) * 4)) }
+    func kind(_ d: Int) -> Int { let (q, o) = e(d); return q.u8(o + 14) }
+    func flags(_ d: Int) -> Int { let (q, o) = e(d); return q.u8(o + 15) }
+    func length(_ d: Int) -> Double { let (q, o) = e(d); return Double(q.u32(o + 16)) / 10 }
+    func name(_ d: Int) -> String { let (q, o) = e(d); return q.text(q.u32(o + 20)) }
+    func ref(_ d: Int) -> String { let (q, o) = e(d); return q.text(q.u32(o + 24)) }
+    /// 名前のある、同じ名前の道か
+    func sameName(_ a: Int, _ b: Int) -> Bool {
+        let (q, o) = e(a), (r, u) = e(b), i = q.u32(o + 20), j = r.u32(u + 20)
+        return i != 0 && j != 0 && (q === r ? i == j : q.text(i) == r.text(j))
+    }
+    func limit(_ d: Int) -> Int { let (q, o) = e(d); return q.u8(o + 28 + (d & 1)) }
     func open(_ d: Int) -> Bool { flags(d) & (1 << (d & 1)) != 0 }
     /// その向きの車線の数（0＝分からない）
-    func laneCount(_ d: Int) -> Int { u8(e(d) + 34 + (d & 1)) }
+    func laneCount(_ d: Int) -> Int { let (q, o) = e(d); return q.u8(o + 34 + (d & 1)) }
     /// 左から順に、車線ごとの行ける向き
     func lanes(_ d: Int) -> [[String]] {
-        let s = text(u16(e(d) + 30 + (d & 1) * 2))
+        let (q, o) = e(d), s = q.text(q.u16(o + 30 + (d & 1) * 2))
         return s.isEmpty ? [] : s.split(separator: "|", omittingEmptySubsequences: false).map { $0.split(separator: ";").map(String.init) }
     }
     func shape(_ d: Int) -> [GeoPoint] {
-        let o = e(d), a = u32(o), n = u16(o + 12)
-        var la = i32(60 + a * 16), lo = i32(64 + a * 16), s = oShape + u32(o + 8) * 4
+        let (q, o) = e(d), a = q.u32(o), n = q.u16(o + 12), z = q.u32(o + 4)
+        var la = q.i32(60 + a * 16), lo = q.i32(64 + a * 16), s = q.oShape + q.u32(o + 8) * 4
         var out = [GeoPoint(lat: Double(la) / 1e6, lon: Double(lo) / 1e6)]
         for _ in 0..<n {
-            la += i16(s); lo += i16(s + 2); s += 4
+            la += q.i16(s); lo += q.i16(s + 2); s += 4
             out.append(GeoPoint(lat: Double(la) / 1e6, lon: Double(lo) / 1e6))
         }
-        out.append(at(u32(o + 4)))
+        out.append(GeoPoint(lat: Double(q.i32(60 + z * 16)) / 1e6, lon: Double(q.i32(64 + z * 16)) / 1e6))
         return d & 1 == 1 ? out.reversed() : out
     }
     func banned(_ a: Int, _ b: Int) -> Bool {
-        var lo = 0, hi = bans
+        let q = ofEdge(a >> 1), r = ofEdge(b >> 1)
+        guard q === r else { return false }
+        let a = a - q.edge0 << 1, b = b - q.edge0 << 1
+        var lo = 0, hi = q.bans
         while lo < hi {
-            let m = (lo + hi) / 2, x = u32(oBan + m * 8), y = u32(oBan + m * 8 + 4)
+            let m = (lo + hi) / 2, x = q.u32(q.oBan + m * 8), y = q.u32(q.oBan + m * 8 + 4)
             if (x, y) < (a, b) { lo = m + 1 } else { hi = m }
         }
-        return lo < bans && u32(oBan + lo * 8) == a && u32(oBan + lo * 8 + 4) == b
+        return lo < q.bans && q.u32(q.oBan + lo * 8) == a && q.u32(q.oBan + lo * 8 + 4) == b
     }
 
     // MARK: 近くの道
 
-    private func cell(_ x: Int, _ y: Int) -> Range<Int> {
-        var lo = 0, hi = cells
-        while lo < hi {
-            let m = (lo + hi) / 2, a = i32(oCell + m * 16), b = i32(oCell + m * 16 + 4)
-            if (a, b) < (x, y) { lo = m + 1 } else { hi = m }
-        }
-        guard lo < cells, i32(oCell + lo * 16) == x, i32(oCell + lo * 16 + 4) == y else { return 0..<0 }
-        let s = u32(oCell + lo * 16 + 8)
-        return s..<(s + u32(oCell + lo * 16 + 12))
-    }
     /// 四角の中にかかる道（地図を描く時にも使う）
     func inside(south: Double, west: Double, north: Double, east: Double) -> Set<Int> {
         var s = Set<Int>()
         for x in Int((south * 100).rounded(.down))...Int((north * 100).rounded(.down)) {
             for y in Int((west * 100).rounded(.down))...Int((east * 100).rounded(.down)) {
-                for i in cell(x, y) { s.insert(u32(oList + i * 4)) }
+                for q in parts { for i in q.cell(x, y) { s.insert(q.u32(q.oList + i * 4) + q.edge0) } }
             }
         }
         return s
@@ -151,9 +216,11 @@ final class Roads: @unchecked Sendable {
 
     struct Camera: Equatable { var at: GeoPoint; var limit: Int }
     var cameras: [Camera] {
-        (0..<cameraCount).map { i in
-            let o = oCam + i * 12
-            return Camera(at: GeoPoint(lat: Double(i32(o)) / 1e6, lon: Double(i32(o + 4)) / 1e6), limit: u16(o + 10))
+        parts.flatMap { q in
+            (0..<q.cams).map { i in
+                let o = q.oCam + i * 12
+                return Camera(at: GeoPoint(lat: Double(q.i32(o)) / 1e6, lon: Double(q.i32(o + 4)) / 1e6), limit: q.u16(o + 10))
+            }
         }
     }
 
