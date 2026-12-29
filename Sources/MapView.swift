@@ -267,6 +267,8 @@ struct MapView: UIViewRepresentable {
             let step = nav.phase == .guide ? Int((nav.guide?.along ?? 0) / 15) : 0
             let fresh = !lineKey.hasPrefix(key + "#")
             key += "#\(step)"
+            // 道が並ぶと下の札が大きくなるので、決まってからもう一度合わせる。後で自分で動かした地図は戻さない
+            if nav.phase == .choose, let r, key == lineKey, insets != fitInsets, Date().timeIntervalSince(fitAt) < 3 { fit(m, r, insets) }
             guard key != lineKey else { return }
             lineKey = key
             let old = m.overlays.filter { $0 is RouteLine }
@@ -281,18 +283,21 @@ struct MapView: UIViewRepresentable {
             if nav.phase == .choose { for c in nav.choices where c.id != r?.id { add(c.plan.points, main: false) } }
             if nav.phase != .place, let r { add(nav.phase == .guide ? r.plan.ahead(of: nav.guide?.along ?? 0) : r.plan.points, main: true) }
             m.removeOverlays(old)
-            if nav.phase == .choose, fresh, let r {
-                let c = r.plan.points.map(\.coordinate)
-                // 上の知らせと下の札の分は layoutMargins に入れてある。ここでも足すと2重に引かれて、ルートが小さくなる
-                let box = MKPolyline(coordinates: c, count: c.count).boundingMapRect
-                m.setVisibleMapRect(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 30, right: 40), animated: true)
-                #if DEBUG
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                    let a = m.convert(MKMapPoint(x: box.minX, y: box.minY).coordinate, toPointTo: m), b = m.convert(MKMapPoint(x: box.maxX, y: box.maxY).coordinate, toPointTo: m)
-                    DebugLog.add("ルートの枠 上\(Int(a.y)) 下\(Int(b.y)) 左\(Int(a.x)) 右\(Int(b.x)) 画面\(Int(m.bounds.width))x\(Int(m.bounds.height)) 余白 上\(Int(insets.top)) 下\(Int(insets.bottom))")
-                }
-                #endif
+            if nav.phase == .choose, fresh, let r { fitAt = Date(); fit(m, r, insets) }
+        }
+        private var fitAt = Date.distantPast, fitInsets = UIEdgeInsets.zero
+        private func fit(_ m: MKMapView, _ r: RouteChoice, _ insets: UIEdgeInsets) {
+            fitInsets = insets
+            let c = r.plan.points.map(\.coordinate)
+            // 上の知らせと下の札の分は layoutMargins に入れてある。ここでも足すと2重に引かれて、ルートが小さくなる
+            let box = MKPolyline(coordinates: c, count: c.count).boundingMapRect
+            m.setVisibleMapRect(box, edgePadding: UIEdgeInsets(top: 100, left: 40, bottom: 30, right: 40), animated: true)
+            #if DEBUG
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                let a = m.convert(MKMapPoint(x: box.minX, y: box.minY).coordinate, toPointTo: m), b = m.convert(MKMapPoint(x: box.maxX, y: box.maxY).coordinate, toPointTo: m)
+                DebugLog.add("ルートの枠 上\(Int(a.y)) 下\(Int(b.y)) 左\(Int(a.x)) 右\(Int(b.x)) 画面\(Int(m.bounds.width))x\(Int(m.bounds.height)) 余白 上\(Int(insets.top)) 下\(Int(insets.bottom))")
             }
+            #endif
         }
 
         private func pinsSync(_ m: MKMapView, _ results: [Place], _ insets: UIEdgeInsets) {
