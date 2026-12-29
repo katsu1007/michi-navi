@@ -32,7 +32,7 @@ struct SettingsSheet: View {
                 Section {
                     Toggle("声で案内する", isOn: $prefs.voice)
                     Picker("声", selection: $prefs.voiceId) {
-                        Text("自動（一番きれいな声）").tag("")
+                        Text("自動").tag("")
                         ForEach(voices, id: \.identifier) { v in Text(Voice.name(v)).tag(v.identifier) }
                     }
                     Picker("声の速さ", selection: $prefs.voiceRate) {
@@ -43,7 +43,7 @@ struct SettingsSheet: View {
                     }
                     Toggle("話す間は音楽を小さくする", isOn: $prefs.duck)
                     Button("声を試す") { nav.tryVoice() }.disabled(!prefs.voice)
-                    if !voices.contains(where: { $0.quality != .default }) {
+                    if !voices.contains(where: { $0.quality != .default || Voice.liked($0) }) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("もっと自然な声にする").font(.subheadline.weight(.semibold))
                             Text("今は、iPhone に初めから入っている軽い声だけです。iPhone の「設定」→「アクセシビリティ」→ 読み上げの項目 →「声」→「日本語」で、「拡張」か「プレミアム」と付いた声をダウンロードすると、ここで使えます。")

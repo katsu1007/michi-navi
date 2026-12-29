@@ -60,15 +60,17 @@ final class Voice: NSObject {
         AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "ja-JP" && !$0.voiceTraits.contains(.isNoveltyVoice) }
             .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
     }
+    /// O-ren は、聞き比べて一番自然だった声（2026-12-29、実際に使っている人の感想）
+    static func liked(_ v: AVSpeechSynthesisVoice) -> Bool { (v.name + v.identifier).lowercased().replacingOccurrences(of: "-", with: "").contains("oren") }
     static func name(_ v: AVSpeechSynthesisVoice) -> String {
         let n = v.name.replacingOccurrences(of: "（.*?）|\\(.*?\\)", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         return n + (v.quality == .premium ? "（プレミアム）" : v.quality == .enhanced ? "（拡張）" : "（標準）")
     }
-    /// 選んだ声が消されていたら、一番きれいな声。軽い声しか無い時は、iPhone の決まりの声
+    /// 選んだ声が消されていたら、O-ren、無ければ一番きれいな声。軽い声しか無い時は、iPhone の決まりの声
     private static func pick(_ id: String) -> AVSpeechSynthesisVoice? {
         let l = list()
         if let v = l.first(where: { $0.identifier == id }) { return v }
-        if let v = l.first, v.quality != .default { return v }
+        if let v = l.first(where: liked) ?? l.first(where: { $0.quality != .default }) { return v }
         return AVSpeechSynthesisVoice(language: "ja-JP")
     }
 
