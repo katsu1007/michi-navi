@@ -44,10 +44,10 @@ enum DebugLog {
 }
 #endif
 
+private final class Once { var open = true }
 /// 返事を待つ時間を決める。電波が弱いと、エラーにもならずに長く待つ事があるため
 @MainActor
 func limited<T>(_ seconds: Double, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
-    final class Once { var open = true }
     let o = Once()
     return try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, Error>) in
         Task { @MainActor in
