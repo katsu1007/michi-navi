@@ -44,6 +44,8 @@ struct RootView: View {
                         Notice("だいたいの場所しか届いていません。設定アプリで、このアプリ（LiveContainer で使う時は LiveContainer）の「位置情報」を開き、「正確な位置情報」をオンにしてください。")
                     }
                     if !nav.online { Notice("電波がありません。スマホの中の地図で案内します。") }
+                    if nav.guessing { Notice("現在地が届いていません。さっきの速さで進めています。") }
+                    if nav.outside { Notice("ここは、スマホの中の地図の外です（愛知県のまわりだけ入っています）。") }
                     if let d = nav.cameraAhead { Notice("オービスの情報があります　\(NavText.shown(d))") }
                     if let n = nav.notice, nav.phase == .browse || nav.phase == .guide {
                         Notice(n)
@@ -80,6 +82,8 @@ struct RootView: View {
         .onChange(of: nav.phase) { _, p in if p == .place { meter = false } }
         .preferredColorScheme(prefs.scheme)
         .onChange(of: prefs.voice) { nav.hush() }
+        .onChange(of: prefs.avoidTolls) { nav.rulesChanged() }
+        .onChange(of: prefs.avoidHighways) { nav.rulesChanged() }
         #if DEBUG
         .task { await demo() }
         #endif
@@ -494,6 +498,7 @@ struct SearchSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
         }
         .onAppear { focus = search.results.isEmpty }
+        .onDisappear { search.halt() }
     }
 
     private func go(_ p: Place) { dismiss(); nav.show(p) }
@@ -645,7 +650,6 @@ private struct ChoosePanel: View {
                 .accessibilityAddTraits(nav.chosen == c.id ? .isSelected : [])
             }
             Toggle("有料道路を使わない", isOn: $prefs.avoidTolls)
-                .onChange(of: prefs.avoidTolls) { nav.load() }
             Button { nav.start() } label: {
                 Text("出発").font(.title3.bold()).frame(maxWidth: .infinity).frame(height: 52)
             }

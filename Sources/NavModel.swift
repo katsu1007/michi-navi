@@ -73,7 +73,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private lazy var cameras = roads?.cameras ?? []
     private var roadGuide: RoadGuide?
     private var line: Int?
-    private var warned: GeoPoint?
+    private var memo = CameraMemo()
     /// 曲がる前に寄っておく側（true＝左）
     @Published private(set) var side: Bool?
     let mapData = Bundle.main.url(forResource: "map", withExtension: "bin")
@@ -92,7 +92,17 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var ticket = 0
     private var rerouting = false
     private var lastReroute = Date.distantPast
-    private var secondsPerMeter = 0.0
+    private var pace = 1.0                       // 秒の目安に掛けて、本当の時間に合わせる
+    private var saidReroute = Date.distantPast
+    private var lastUpgrade = Date.distantPast
+    private var waiting = false                  // 現在地が分かったら、ルートを調べる
+    private var lastFix = Date.distantPast
+    private var coastSpeed = 0.0, coasted = 0
+    /// 位置が届かない間（トンネルなど）、さっきの速さで進めている
+    @Published private(set) var guessing = false
+    private var coasting: Task<Void, Never>?
+    /// 自前の地図を出しているのに、データの外にいる
+    @Published private(set) var outside = false
     private var lastEta = Date.distantPast
     private var noticeTicket = 0
     private var bag = Set<AnyCancellable>()
@@ -107,6 +117,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.activityType = .automotiveNavigation
+        // 初めのままだと、しばらく止まっている間に位置が来なくなり、走り出しても戻らない
+        manager.pausesLocationUpdatesAutomatically = false
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
     }
@@ -130,8 +142,19 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func moved(_ l: CLLocation) {
-        guard l.horizontalAccuracy >= 0, l.horizontalAccuracy < (phase == .guide ? 200 : 20_000), l.timestamp.timeIntervalSinceNow > -10 else { return }
+        guard l.horizontalAccuracy >= 0, l.horizontalAccuracy < (phase == .guide ? 100 : 20_000), l.timestamp.timeIntervalSinceNow > -10 else { return }
+        #if DEBUG
+        if phase == .guide, ProcessInfo.processInfo.environment["DEMO_TUNNEL"] != nil {
+            let t = Date().timeIntervalSince(startedAt)
+            if t > 26, t < 44 { return }
+        }
+        #endif
         last = l
+        lastFix = Date()
+        if guessing { guessing = false }
+        let out = offlineMap && !MapData.covers(GeoPoint(l.coordinate))
+        if out != outside { outside = out }
+        if waiting { waiting = false; if phase == .place || phase == .choose { load() } }
         weather(l)
         let v = max(0, l.speed)
         speedKmh = Int((v * 3.6).rounded())
@@ -140,23 +163,50 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let course: Double? = l.course >= 0 && v > 1.5 ? l.course : nil
         var p = Puck(lat: l.coordinate.latitude, lon: l.coordinate.longitude, heading: course ?? puck?.heading ?? 0)
 
+        if l.speed >= 0 { coastSpeed = v }
+        coasted = 0
         if phase == .guide, let t = tracker,
            let u = t.update(GeoPoint(l.coordinate), course: course, speed: v, accuracy: l.horizontalAccuracy) {
             guide = u
             if let s = u.snapped, u.offset < 25 { p.lat = s.lat; p.lon = s.lon; p.heading = u.bearing }
-            arrival = Date().addingTimeInterval(u.remaining * secondsPerMeter)
+            arrival = Date().addingTimeInterval(rest(u.along) * pace)
             if let s = u.speech { voice.say(s) }
             if u.arrived {
                 puck = p
                 finish(say: "目的地付近に着きました。")
                 return
             }
-            if u.offRoute { reroute() } else { refreshEta(l) }
+            if u.offRoute { reroute() } else {
+                refreshEta(l)
+                // 電波が戻っていたら、渋滞も見たルートに引き直す。曲がり角のすぐ前ではしない
+                if online, current?.own == true, u.toNext > 400, Date().timeIntervalSince(lastUpgrade) > 60 { lastUpgrade = Date(); reroute(quiet: true) }
+            }
             onRoute(u, v)
         } else if phase != .guide {
             onRoad(GeoPoint(l.coordinate), course, v)
         }
         puck = p
+    }
+
+    /// 行き先までの秒の目安（道ごとの速さ。道のデータが重なるまでは距離のまま）
+    private func rest(_ along: Double) -> Double {
+        roadGuide?.seconds(from: along) ?? max(0, (current?.plan.length ?? 0) - along)
+    }
+
+    /// トンネルなどで位置が届かない間、ルートの上をさっきの速さで進める。次の曲がり角までで止める
+    private func coast() {
+        guard phase == .guide, let t = tracker, let g = guide, g.snapped != nil, coastSpeed > 4, coasted < 300,
+              Date().timeIntervalSince(lastFix) > 2.5 else { return }
+        let s = g.along + coastSpeed
+        guard s < g.next.along - 5, t.plan.length - s > 90, let p = t.plan.point(s), let b = t.plan.bearing(s),
+              let u = t.update(p, course: b, speed: coastSpeed, accuracy: 10), !u.arrived, !u.offRoute else { return }
+        coasted += 1
+        if !guessing { guessing = true }
+        guide = u
+        arrival = Date().addingTimeInterval(rest(u.along) * pace)
+        if let w = u.speech { voice.say(w) }
+        onRoute(u, coastSpeed)
+        puck = Puck(lat: p.lat, lon: p.lon, heading: b)
     }
 
     // MARK: 道のデータ
@@ -168,7 +218,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         side = prefs.lanes && lanes == nil ? g.side(u.along)?.left : nil
         limit = prefs.limit ? g.limit(u.along, r) : 0
         let c = g.cameras.first { $0.at > u.along - 10 }
-        warn(c.map { max(0, $0.at - u.along) }, c.flatMap { plan in current?.plan.point(plan.at) }, fast)
+        warn(c.map { max(0, $0.at - u.along) }, c?.place, fast)
     }
     /// 案内していない時も、今の道の制限速度とオービスは出す
     private func onRoad(_ g: GeoPoint, _ course: Double?, _ v: Double) {
@@ -189,24 +239,26 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func warn(_ d: Double?, _ at: GeoPoint?, _ fast: Bool) {
         guard prefs.camera, let d, let at, d < (fast ? 1000 : 500) else { cameraAhead = nil; return }
         cameraAhead = d
-        if warned != at { warned = at; voice.say("\(NavText.spoken(d))先に、オービスの情報があります。") }
+        if memo.tell(at, now: Date().timeIntervalSinceReferenceDate) { voice.say("\(NavText.spoken(d))先に、オービスの情報があります。") }
     }
 
     #if DEBUG
+    private var startedAt = Date.distantPast
     func demoOffline() { bag = []; linkChanged(false) }
     #endif
     private func linkChanged(_ ok: Bool) {
         guard ok != online else { return }
         online = ok
         search.online = ok
-        // 電波が戻ったら、渋滞も見たルートに引き直す
-        if ok, phase == .guide, current?.own == true { reroute(quiet: true) }
+        if ok { lastUpgrade = .distantPast }
     }
 
     // MARK: 行き先とルート
 
     /// 選んだ場所を見せて、合っているか確かめてもらう。ルートは裏で先に調べておく
     func show(_ p: Place) {
+        guard phase != .guide else { return }   // 調べている間に案内が始まっていたら、画面を変えない
+        picking += 1
         voice.warm()
         search.remember(p)
         target = p
@@ -223,7 +275,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         chosen = nil
         ticket += 1
         let mine = ticket
-        guard let l = last else { notice = "現在地が分かるまでお待ちください。"; return }
+        guard let l = last else { loading = false; waiting = true; notice = "現在地が分かるまでお待ちください。"; return }
         loading = true
         notice = nil
         Task {
@@ -241,11 +293,17 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    private var picking = 0
     func pickOnMap(_ c: CLLocationCoordinate2D) {
         guard phase != .guide else { return }
+        picking += 1
+        let mine = picking
         Task {
-            let m = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: c.latitude, longitude: c.longitude),
-                                                                   preferredLocale: Locale(identifier: "ja_JP")).first
+            let m = try? await limited(5) {
+                try await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: c.latitude, longitude: c.longitude),
+                                                              preferredLocale: Locale(identifier: "ja_JP")).first
+            }
+            guard mine == picking else { return }   // 待つ間に、別の場所を選んだ・やめた
             var p = m.map { Place(MKMapItem(placemark: MKPlacemark(placemark: $0))) } ?? Place(name: "選んだ場所", address: "", lat: 0, lon: 0)
             p.lat = c.latitude
             p.lon = c.longitude
@@ -257,8 +315,14 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func routes(from: CLLocationCoordinate2D, to: Place, alternates: Bool) async throws -> [RouteChoice] {
         if online {
             do {
-                let r = try await appleRoutes(from: from, to: to, alternates: alternates)
-                if !r.isEmpty { return r }
+                let r = try await limited(alternates ? 10 : 7) { try await self.appleRoutes(from: from, to: to) }
+                if alternates, !r.isEmpty { return r }
+                // 引き直す時は、すぐUターンになるルートより、今の向きで走れるルートを選ぶ
+                if let f = r.first {
+                    guard let l = last, l.course >= 0, l.speed > 3 else { return [f] }
+                    let ok = r.first { angleGap(l.course, $0.plan.bearing(min(5, $0.plan.length / 2)) ?? l.course) < 100 && $0.time < f.time * 1.3 + 180 }
+                    return [ok ?? f]
+                }
             } catch {
                 let own = await ownRoutes(from: from, to: to, alternates: alternates)
                 if own.isEmpty { throw error }
@@ -282,12 +346,15 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }.value
     }
 
-    private func appleRoutes(from: CLLocationCoordinate2D, to: Place, alternates: Bool) async throws -> [RouteChoice] {
+    private func appleRoutes(from: CLLocationCoordinate2D, to: Place) async throws -> [RouteChoice] {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DEMO_WEAK"] != nil { try await Task.sleep(for: .seconds(90)) }
+        #endif
         let r = MKDirections.Request()
         r.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
         r.destination = MKMapItem(placemark: MKPlacemark(coordinate: to.coordinate))
         r.transportType = .automobile
-        r.requestsAlternateRoutes = alternates
+        r.requestsAlternateRoutes = true
         r.tollPreference = prefs.avoidTolls ? .avoid : .any
         r.highwayPreference = prefs.avoidHighways ? .avoid : .any
         return try await MKDirections(request: r).calculate().routes.map(RouteChoice.init).filter { $0.plan.points.count > 1 }
@@ -302,11 +369,18 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         UIApplication.shared.isIdleTimerDisabled = true
         // 別のアプリを開いても、画面を消しても案内を続ける（LiveContainer も location と audio を持っている）
         manager.allowsBackgroundLocationUpdates = true
-        manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
         weatherThere = nil
         weatherAt = .distantPast
         voice.say("案内を始めます。実際の交通ルールに従って走ってください。")
+        #if DEBUG
+        startedAt = Date()
+        #endif
+        lastUpgrade = Date()
+        coasting?.cancel()
+        coasting = Task { @MainActor [weak self] in
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); self?.coast() }
+        }
         if let l = last { moved(l) }
     }
 
@@ -314,7 +388,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         current = r
         tracker = GuidanceTracker(plan: r.plan)
         guide = nil
-        secondsPerMeter = r.time / max(1, r.plan.length)
+        pace = r.time / max(1, r.plan.length)
         arrival = Date().addingTimeInterval(r.time)
         lastEta = Date()
         roadGuide = nil
@@ -324,12 +398,20 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let id = r.id, plan = r.plan
         Task.detached(priority: .userInitiated) {
             let g = RoadGuide(plan, data)
-            await MainActor.run { if self.current?.id == id { self.roadGuide = g; self.tracker?.sides = g.sides } }
+            await MainActor.run {
+                guard self.current?.id == id else { return }
+                // 着く時刻は今のまま、減り方だけを道ごとの速さに替える
+                let at = self.guide?.along ?? 0, old = self.rest(at), new = g.seconds(from: at)
+                if new > 1 { self.pace *= old / new; self.roadGuide = g }
+                self.tracker?.sides = g.sides
+            }
         }
     }
 
     func cancel() {
         ticket += 1
+        picking += 1
+        waiting = false
         loading = false
         choices = []
         chosen = nil
@@ -362,6 +444,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     func stop() { voice.stop(); finish(say: nil) }
 
     private func finish(say: String?) {
+        coasting?.cancel()
+        guessing = false
         tracker = nil
         current = nil
         guide = nil
@@ -403,8 +487,15 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             use(r)
             if quiet { return }
             notice = nil
-            voice.say("ルートを引き直しました。")
+            // 引き直しが続く時に、何度も同じ事を言わない
+            if Date().timeIntervalSince(saidReroute) > 30 { voice.say("ルートを引き直しました。") }
+            saidReroute = Date()
         }
+    }
+
+    /// 「有料道路を使わない」などを変えた時
+    func rulesChanged() {
+        if phase == .guide { lastReroute = .distantPast; reroute() } else if phase != .browse { load() }
     }
 
     /// 渋滞で変わるので、着く時刻を3分ごとに聞き直す
@@ -420,7 +511,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         Task {
             guard let e = try? await MKDirections(request: r).calculateETA(), phase == .guide, let g = guide, g.remaining > 500 else { return }
             // 違う道の時間が返る事があるので、距離が近い時だけ使う
-            if abs(e.distance - g.remaining) < g.remaining * 0.15 { secondsPerMeter = e.expectedTravelTime / g.remaining }
+            if abs(e.distance - g.remaining) < g.remaining * 0.15 { pace = e.expectedTravelTime / max(1, rest(g.along)) }
         }
     }
 }

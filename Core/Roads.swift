@@ -168,6 +168,17 @@ final class Roads: @unchecked Sendable {
     }
 }
 
+/// オービスを知らせたかどうか。前にある間は1回だけ。通り過ぎてしばらくしたら（帰り道など）、また知らせる
+struct CameraMemo {
+    private var seen: [(at: GeoPoint, time: Double)] = []
+    mutating func tell(_ p: GeoPoint, now: Double) -> Bool {
+        seen.removeAll { now - $0.time > 90 }
+        if let i = seen.firstIndex(where: { $0.at.distance(to: p) < 30 }) { seen[i].time = now; return false }
+        seen.append((p, now))
+        return true
+    }
+}
+
 /// Apple のルートの線を道のデータに重ねて、車線・制限速度・オービスを取り出した物
 struct RoadGuide {
     struct Lanes: Equatable {
@@ -177,7 +188,8 @@ struct RoadGuide {
         var kind: TurnKind      // この交差点でどっちへ行くか
     }
     struct Span { var from: Double; var to: Double; var line: Int }
-    struct Watch: Equatable { var at: Double; var limit: Int }
+    /// at＝出発からの m、place＝本当の場所
+    struct Watch: Equatable { var at: Double; var limit: Int; var place: GeoPoint }
 
     private(set) var spans: [Span] = []
     private(set) var lanes: [Lanes] = []
@@ -218,9 +230,29 @@ struct RoadGuide {
             sides.append(Side(at: m.along, left: left, fast: before.contains { r.kind($0.line) == 0 }))
         }
         for c in r.cameras {
-            if let m = plan.match(c.at), m.offset < 25 { cameras.append(Watch(at: m.along, limit: c.limit)) }
+            if let m = plan.match(c.at), m.offset < 25 { cameras.append(Watch(at: m.along, limit: c.limit, place: c.at)) }
         }
         cameras.sort { $0.at < $1.at }
+        // 道ごとの速さで、行き先までの秒を足しておく
+        var t = 0.0, at = 0.0
+        ride = [(0, 0)]
+        func add(_ to: Double, _ kmh: Double, _ wait: Double) {
+            guard to > at else { t += wait; return }
+            t += (to - at) / kmh * 3.6 + wait; at = to; ride.append((at, t))
+        }
+        for s in spans {
+            add(s.from, 30, 0)
+            add(s.to, Router.speed(r, s.line), r.signal(r.end(s.line)) ? Router.signalWait : 0)
+        }
+        add(plan.length, 30, 0)
+    }
+    private var ride: [(at: Double, t: Double)] = []
+    /// ここから行き先までの秒の目安（高速と下道の速さの違いを入れるため。本当の時間には、呼ぶ側で合わせる）
+    func seconds(from along: Double) -> Double {
+        guard let e = ride.last else { return 0 }
+        guard let i = ride.firstIndex(where: { $0.at > along }), i > 0 else { return along <= 0 ? e.t : 0 }
+        let a = ride[i - 1], b = ride[i]
+        return e.t - (a.t + (b.t - a.t) * (along - a.at) / (b.at - a.at))
     }
 
     func limit(_ along: Double, _ r: Roads) -> Int {

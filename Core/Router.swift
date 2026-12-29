@@ -33,7 +33,12 @@ struct Router: Sendable {
         let s = ends(a, course), t = ends(b, nil)
         guard !s.isEmpty, !t.isEmpty else { return nil }
         // 遠くでは細い道を見ない。それで着かない時だけ、全部の道で探し直す
-        return search(a, s, b, t, wide: false) ?? search(a, s, b, t, wide: true)
+        if let x = search(a, s, b, t, wide: false) ?? search(a, s, b, t, wide: true) { return x }
+        // 一番近い道が、どこにもつながっていない事がある（門の中の道など）。まわりの道まで広げる
+        return search(a, around(a), b, around(b), wide: true)
+    }
+    private func around(_ g: GeoPoint) -> [Roads.Hit] {
+        Array(roads.near(g, within: 1500).filter { usable($0.line) }.prefix(60)).map { var h = $0; h.offset *= 3; return h }
     }
 
     /// 出発・到着に使う道。近い道と、同じくらい近い道

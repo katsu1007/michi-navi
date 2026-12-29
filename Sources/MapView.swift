@@ -85,6 +85,7 @@ struct MapView: UIViewRepresentable {
         private var wasGuide = false
         private var lineKey = ""
         private var pinKey = ""
+        private var pinSpot = ""
         private var pins: [MKPointAnnotation] = []
         private var places: [ObjectIdentifier: Place] = [:]
         private var back: Task<Void, Never>?
@@ -284,7 +285,11 @@ struct MapView: UIViewRepresentable {
 
         private func pinsSync(_ m: MKMapView, _ results: [Place], _ insets: UIEdgeInsets) {
             let list = nav.target.map { [$0] } ?? results
-            let key = list.map(\.id).joined()
+            // 自分で付けた名前があれば、印にもその名前を出す
+            func name(_ p: Place) -> String { nav.saved.find(p)?.place.name ?? p.name }
+            let spot = list.map(\.id).joined(), key = spot + list.map(name).joined()
+            let moved = spot != pinSpot
+            pinSpot = spot
             defer { lastPhase = nav.phase }
             if key == pinKey {
                 if let t = nav.target, nav.phase == .place, lastPhase == .choose { focus(m, t) }
@@ -296,11 +301,12 @@ struct MapView: UIViewRepresentable {
             pins = list.map { p in
                 let a = MKPointAnnotation()
                 a.coordinate = p.coordinate
-                a.title = p.name
+                a.title = name(p)
                 places[ObjectIdentifier(a)] = p
                 return a
             }
             m.addAnnotations(pins)
+            guard moved else { return }   // 名前だけ変わった時は、地図を動かさない
             if nav.target == nil, !list.isEmpty {
                 nav.follow = false
                 wasFollow = false
@@ -322,14 +328,18 @@ struct MapView: UIViewRepresentable {
             nav.pickOnMap(m.convert(g.location(in: m), toCoordinateFrom: m))
         }
 
+        private static func touched(_ m: MKMapView) -> Bool {
+            m.subviews.first?.gestureRecognizers?.contains { $0.state == .began || $0.state == .changed || $0.state == .ended } ?? false
+        }
         func mapView(_ m: MKMapView, regionWillChangeAnimated animated: Bool) {
-            let touched = m.subviews.first?.gestureRecognizers?.contains { $0.state == .began || $0.state == .changed || $0.state == .ended } ?? false
-            guard touched, nav.follow || nav.phase == .guide else { return }
+            guard Self.touched(m), nav.follow || nav.phase == .guide else { return }
             Task { @MainActor in self.nav.follow = false }
             back?.cancel()
             guard nav.phase == .guide else { return }
-            back = Task { @MainActor [weak self] in
+            back = Task { @MainActor [weak self, weak m] in
                 try? await Task.sleep(for: .seconds(10))
+                // まだ指で触っている間は戻さない
+                while !Task.isCancelled, let v = m, Self.touched(v) { try? await Task.sleep(for: .seconds(3)) }
                 guard !Task.isCancelled, let self, self.nav.phase == .guide else { return }
                 self.nav.follow = true
             }

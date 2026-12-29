@@ -44,6 +44,23 @@ enum DebugLog {
 }
 #endif
 
+/// 返事を待つ時間を決める。電波が弱いと、エラーにもならずに長く待つ事があるため
+@MainActor
+func limited<T>(_ seconds: Double, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
+    final class Once { var open = true }
+    let o = Once()
+    return try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, Error>) in
+        Task { @MainActor in
+            do { let v = try await work(); if o.open { o.open = false; c.resume(returning: v) } }
+            catch { if o.open { o.open = false; c.resume(throwing: error) } }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            if o.open { o.open = false; c.resume(throwing: URLError(.timedOut)) }
+        }
+    }
+}
+
 /// 天気（Open-Meteo）。場所は約10kmに丸めて送る
 struct Weather: Equatable {
     var temp: Int

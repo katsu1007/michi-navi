@@ -88,8 +88,9 @@ struct RoutePlan {
 
     struct Match { var along: Double; var offset: Double; var point: GeoPoint; var bearing: Double }
 
-    func match(_ p: GeoPoint, from lo: Double = 0, to hi: Double = .infinity) -> Match? {
-        var best: Match?
+    /// 線の上で一番近い所。cost を渡すと、近さのほかに「続き具合」も入れて選ぶ
+    func match(_ p: GeoPoint, from lo: Double = 0, to hi: Double = .infinity, cost: ((Match) -> Double)? = nil) -> Match? {
+        var best: Match?, low = Double.infinity
         guard points.count > 1 else { return nil }
         for i in 0..<(points.count - 1) {
             if cum[i + 1] < lo || cum[i] > hi { continue }
@@ -99,11 +100,12 @@ struct RoutePlan {
             let t = l2 > 0 ? min(1, max(0, (v.x * w.x + v.y * w.y) / l2)) : 0
             let dx = w.x - v.x * t, dy = w.y - v.y * t
             let off = (dx * dx + dy * dy).squareRoot()
-            if best == nil || off < best!.offset {
-                best = Match(along: cum[i] + (cum[i + 1] - cum[i]) * t, offset: off,
-                             point: GeoPoint(lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t),
-                             bearing: a.bearing(to: b))
-            }
+            if cost == nil, off >= low { continue }
+            let m = Match(along: cum[i] + (cum[i + 1] - cum[i]) * t, offset: off,
+                          point: GeoPoint(lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t),
+                          bearing: a.bearing(to: b))
+            let c = cost?(m) ?? off
+            if c < low { low = c; best = m }
         }
         return best
     }
@@ -160,6 +162,7 @@ final class GuidanceTracker {
     private var joined = false
     private var offCount = 0
     private var wrongCount = 0
+    private var stopped = 0
     private var done = false
     private var stages: [Int: Double] = [:]   // 曲がり角ごとに、もう言った一番近い距離
 
@@ -168,7 +171,11 @@ final class GuidanceTracker {
     func update(_ p: GeoPoint, course: Double?, speed: Double, accuracy: Double) -> Update? {
         guard !done, plan.points.count > 1 else { return nil }
         let limit = max(35, min(accuracy, 60) * 1.5)
-        var m = plan.match(p, from: along - 50, to: along + max(300, speed * 15))
+        // 道が重なる所（高速の入口の輪など）で先の道と取り違えないように、さっきの続きと、進む向きも見る
+        let guess = along + speed
+        var m = plan.match(p, from: along - 50, to: along + max(300, speed * 15)) { h in
+            h.offset + (h.offset > limit ? 1000 : 0) + max(0, abs(h.along - guess) - 15) * 0.08 + (course.map { max(0, angleGap($0, h.bearing) - 30) * 0.3 } ?? 0)
+        }
         if m == nil || m!.offset > limit, let g = plan.match(p), g.offset < 25 || m == nil { m = g }
         guard let hit = m else { return nil }
 
@@ -189,7 +196,9 @@ final class GuidanceTracker {
         let left = max(0, plan.length - along)
         var u = Update(along: along, offset: hit.offset, snapped: on ? hit.point : nil, bearing: hit.bearing,
                        next: next, after: after, toNext: d, remaining: left)
-        if on, left < 30 || (left < 80 && speed < 1) {
+        // 手前の赤信号で終わらせない。曲がり角が残っていなくて、しばらく止まっている時だけ
+        stopped = speed < 1 ? stopped + 1 : 0
+        if on, left < 30 || (left < 80 && next.kind == .arrive && stopped >= 20) {
             done = true
             u.arrived = true
             u.speech = "目的地付近です。お疲れさまでした。"

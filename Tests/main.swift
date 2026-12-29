@@ -105,6 +105,37 @@ if let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/banchi.bin")
     ok(near(35.215266, 136.788612).contains(68), "白山町68")
     ok(b.points(south: 35.6, west: 139.7, north: 35.61, east: 139.71).isEmpty, "愛知の外は空")
 } else { ok(false, "番地のデータを読む") }
+// 道が重なる所：輪を回って、同じ場所の上をもう一度通る
+do {
+    var ring = [at(-300, 0), at(0, 0)]
+    for k in 1...24 { let a = Double(k) * .pi / 12; ring.append(at(60 * sin(a), 60 - 60 * cos(a))) }
+    ring.append(at(400, 0))
+    let p = RoutePlan(steps: [RouteStepIn(points: ring, text: "目的地付近です")]), t = GuidanceTracker(plan: p)
+    var s = 0.0, worst = 0.0, off = 0
+    while s < p.length - 40 {
+        let g = p.point(s)!, x = GeoPoint(lat: g.lat + 3 / r, lon: g.lon - 3 / r)
+        if let u = t.update(x, course: p.bearing(s)!, speed: 8, accuracy: 6) { worst = max(worst, abs(u.along - s)); if u.offRoute { off += 1 } }
+        s += 8
+    }
+    ok(worst < 25 && off == 0, "輪の道で飛ばない \(Int(worst))m 外れ\(off)")
+}
+// 行き先の手前の赤信号
+do {
+    let p = RoutePlan(steps: [RouteStepIn(points: [at(0, 0), at(1000, 0)], text: "左方向"), RouteStepIn(points: [at(1000, 0), at(1000, 40)], text: "目的地付近です")])
+    let t = GuidanceTracker(plan: p)
+    var end = false
+    for _ in 0..<90 { if t.update(at(965, 0), course: nil, speed: 0, accuracy: 5)?.arrived == true { end = true } }
+    ok(!end, "曲がり角が残っている間は、止まっても終わらない")
+    let t2 = GuidanceTracker(plan: RoutePlan(steps: [RouteStepIn(points: [at(0, 0), at(1000, 0)], text: "目的地付近です")]))
+    var n = 0
+    for i in 1..<60 where n == 0 { if t2.update(at(940, 0), course: nil, speed: 0, accuracy: 5)?.arrived == true { n = i } }
+    ok(n == 20, "すぐ手前で止まり続けたら着いた事にする \(n)")
+}
+do {
+    var m = CameraMemo(); let g = at(0, 0)
+    ok(m.tell(g, now: 0) && !m.tell(g, now: 1) && !m.tell(at(12, 0), now: 80) && !m.tell(g, now: 160), "オービスは前にある間は1回だけ")
+    ok(m.tell(at(500, 0), now: 161) && m.tell(g, now: 400), "別の物と、帰り道ではまた知らせる")
+}
 // 道のデータ（tools/fetch-data.sh で取ってくる）
 ok(RoadGuide.fits(["through", "right"], .right) && !RoadGuide.fits(["through"], .right) && RoadGuide.fits([], .straight), "車線の当てはめ")
 ok(Roads(Data("BAN1".utf8)) == nil, "違うデータは読まない")
@@ -139,6 +170,8 @@ if let d = try? Data(contentsOf: URL(fileURLWithPath: "Resources/roads.bin"), op
         ok(abs(p.length - q.length) < 60 && p.points[0].distance(to: a) < 80 && p.points.last!.distance(to: b) < r.near(b, within: 300)[0].offset + 30, "\(name) 線が端から端までつながる \(Int(p.length)) \(Int(p.points[0].distance(to: a))) \(Int(p.points.last!.distance(to: b)))")
         ok(!avoid || !q.tolls, "\(name) 有料")
         ok(p.maneuvers.last?.kind == .arrive && p.maneuvers.dropLast().allSatisfy { $0.kind != .straight }, "\(name) 案内の文の向きが読める")
+        let gd = RoadGuide(p, r), full = gd.seconds(from: 0)
+        ok(abs(full - q.time) < q.time * 0.15 && gd.seconds(from: p.length) < 1 && gd.seconds(from: p.length / 2) < full, "\(name) 着くまでの秒 \(Int(full))/\(Int(q.time))")
         // 禁止の曲がり方と一方通行を守っているか、道をなぞって確かめる
         let t = RoadGuide(p, r).spans.filter { $0.to - $0.from > 1 }
         var bad = 0

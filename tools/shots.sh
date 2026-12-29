@@ -13,7 +13,7 @@ mkdir -p shots
 [ "$(uname -m)" = x86_64 ] && F=2 || F=1
 sleep() { command sleep $(($1 * F)); }
 # 関数の前に付けた値は sh だと後まで残るので、毎回消す
-run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP $X; unset SIMCTL_CHILD_DEMO_SEARCH SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN SIMCTL_CHILD_DEMO_TILE; }
+run() { xcrun simctl launch --terminate-running-process $ID $B -AppleLanguages "(ja)" -AppleLocale ja_JP $X; unset SIMCTL_CHILD_DEMO_SEARCH SIMCTL_CHILD_DEMO_AT SIMCTL_CHILD_DEMO_SET SIMCTL_CHILD_DEMO_TO SIMCTL_CHILD_DEMO_GO SIMCTL_CHILD_DEMO_HIST SIMCTL_CHILD_DEMO_METER SIMCTL_CHILD_DEMO_SAVED SIMCTL_CHILD_DEMO_OWN SIMCTL_CHILD_DEMO_TILE SIMCTL_CHILD_DEMO_WEAK SIMCTL_CHILD_DEMO_TUNNEL; }
 shot() { xcrun simctl io $ID screenshot shots/$1.png; }
 # 引数に place と付けると、保存した場所と、行き先を確かめる画面だけ撮る
 if [ "$1" = place ]; then
@@ -63,7 +63,22 @@ north() {
   xcrun simctl location $ID set 35.2510,136.8130
   ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"
 }
-if [ "$1" = fix ]; then north; taps; exit 0; fi
+# 電波はあるのに返事が無い時・トンネル・オービスを2回通る
+bugs() {
+  D="$(xcrun simctl get_app_container $ID $B data)/Documents"
+  export SIMCTL_CHILD_DEMO_WEAK=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815; run; sleep 8; shot b1-machi; sleep 9; shot b2-jibun
+  rm -f "$D/said.txt"
+  export SIMCTL_CHILD_DEMO_TUNNEL=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; sleep 23; drive
+  sleep 12; shot b3-mae; sleep 12; shot b4-tunnel; sleep 6; shot b5-tunnel; sleep 14; shot b6-ato
+  sed 's/^/記録 トンネル /' "$D/said.txt" || true; rm -f "$D/said.txt"
+  xcrun simctl location $ID set 35.39568,136.99919; run; sleep 12
+  cam() { xcrun simctl location $ID start --speed=12 --interval=1 35.39568,136.99919 35.39845,137.00076 35.40011,137.00160 35.40150,137.00235; }
+  cam; sleep 14; shot b7-orbis; sleep 40; shot b8-ato
+  xcrun simctl location $ID set 35.39568,136.99919; sleep 95; cam; sleep 20; shot b9-orbis2
+  echo "記録 オービスの声（2回が正しい）$(grep -c オービス "$D/said.txt")"; sed 's/^/記録 オービス /' "$D/said.txt" || true
+  xcrun simctl location $ID set 35.2510,136.8130
+}
+if [ "$1" = fix ]; then north; bugs; taps; exit 0; fi
 if [ "$1" = own ]; then own; exit 0; fi
 if [ "$1" = all ]; then own; fi
 run; sleep 14; shot 1-home

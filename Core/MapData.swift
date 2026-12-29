@@ -8,6 +8,8 @@ final class MapData: @unchecked Sendable {
     private let oFine: Int, oCoarse: Int, oName: Int, oText: Int
     let labels: Int
     static let fine = 0.01, coarse = 0.1
+    /// 地図のデータがある四角（愛知県のまわり）
+    static func covers(_ g: GeoPoint) -> Bool { g.lat > 34.4 && g.lat < 35.6 && g.lon > 136.5 && g.lon < 138 }
 
     init?(_ data: Data) {
         guard data.count > 36, data.prefix(4) == Data("MAP1".utf8) else { return nil }

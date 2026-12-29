@@ -68,7 +68,10 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
     private var ticket = 0
     /// 電波が無い時は、スマホの中の名前から探す
     var data: MapData?
-    var online = true
+    var online = true {
+        // 打っている途中で電波が切れた・戻った時は、探し直す
+        didSet { if online != oldValue, !text.isEmpty, results.isEmpty { changed() } }
+    }
     private var own: Task<Void, Never>?
 
     override init() {
@@ -112,13 +115,20 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
         Task { @MainActor in if !self.text.isEmpty { self.hints = r } }
     }
     nonisolated func completer(_ c: MKLocalSearchCompleter, didFailWithError error: Error) {
-        Task { @MainActor in if !self.text.isEmpty, self.hints.isEmpty { self.message = "候補を出せませんでした。通信を確かめてください。" } }
+        Task { @MainActor in
+            guard !self.text.isEmpty, self.hints.isEmpty, self.results.isEmpty else { return }
+            // 電波が弱い時も、スマホの中の名前から出す
+            let q = self.text, l = await self.names(q)
+            guard self.text == q, self.hints.isEmpty, self.results.isEmpty, !self.busy else { return }
+            self.results = l
+            if l.isEmpty { self.message = "候補を出せませんでした。通信を確かめてください。" }
+        }
     }
 
     /// 1つに決まればその場所を返す。いくつもある時は results に並べる
     func pick(_ h: MKLocalSearchCompletion) async -> Place? {
         remember(word: h.title)
-        return await run(MKLocalSearch(request: MKLocalSearch.Request(completion: h)), direct: true)
+        return await run(MKLocalSearch(request: MKLocalSearch.Request(completion: h)), direct: true) { await self.names(h.title) }
     }
     func submit() async -> Place? {
         remember(word: text)
@@ -126,28 +136,34 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
         let r = MKLocalSearch.Request()
         r.naturalLanguageQuery = text
         if let c = center { r.region = MKCoordinateRegion(center: c, latitudinalMeters: 60_000, longitudinalMeters: 60_000) }
-        return await run(MKLocalSearch(request: r), direct: false)
+        let q = text
+        return await run(MKLocalSearch(request: r), direct: false) { await self.names(q) }
     }
     func near(_ q: QuickCategory) async {
         guard let c = center else { message = "現在地が分かるまでお待ちください。"; return }
         if !online, let d = data {
-            let k: Set<Int> = ["ガソリン": [7], "コーヒー": [13], "ごはん": [13], "お店": [6, 12], "駐車場": [16]][q.id] ?? []
-            results = d.nearby(k, GeoPoint(c)).map(Place.init)
+            results = kinds(q, d, c)
             message = results.isEmpty ? "近くには見つかりませんでした。電波が無い時は、スマホの中の名前だけ探せます。" : nil
             return
         }
         let r = MKLocalPointsOfInterestRequest(center: c, radius: 8000)
         r.pointOfInterestFilter = MKPointOfInterestFilter(including: q.kinds)
-        _ = await run(MKLocalSearch(request: r), direct: false)
+        _ = await run(MKLocalSearch(request: r), direct: false) { self.data.map { self.kinds(q, $0, c) } ?? [] }
     }
+    private func kinds(_ q: QuickCategory, _ d: MapData, _ c: CLLocationCoordinate2D) -> [Place] {
+        let k: Set<Int> = ["ガソリン": [7], "コーヒー": [13], "ごはん": [13], "お店": [6, 12], "駐車場": [16]][q.id] ?? []
+        return d.nearby(k, GeoPoint(c)).map(Place.init)
+    }
+    /// 探す画面を閉じた時。後から返事が来ても使わない
+    func halt() { ticket += 1; busy = false }
 
-    private func run(_ s: MKLocalSearch, direct: Bool) async -> Place? {
+    private func run(_ s: MKLocalSearch, direct: Bool, _ spare: @MainActor () async -> [Place]) async -> Place? {
         ticket += 1
         let mine = ticket
         busy = true
         message = nil
         do {
-            let res = try await s.start()
+            let res = try await limited(8) { try await s.start() }
             guard mine == ticket else { return nil }
             busy = false
             var list = res.mapItems.map(Place.init)
@@ -160,7 +176,12 @@ final class SearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
             if list.isEmpty { message = "見つかりませんでした。" }
         } catch {
             guard mine == ticket else { return nil }
+            // 返事が無い時は、スマホの中の名前から
+            let l = await spare()
+            guard mine == ticket else { return nil }
             busy = false
+            results = l
+            if !l.isEmpty { return nil }
             message = "見つかりませんでした。言葉を変えるか、通信を確かめてください。"
         }
         return nil
