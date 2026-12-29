@@ -27,11 +27,11 @@ final class Voice: NSObject {
 
     /// 最初の声は準備に数秒かかる。行き先を見ている間に済ませておく（音は出さない）
     func warm() {
-        guard prefs.voice, !busy, !warmed else { return }
-        warmed = true
+        guard prefs.voice, !busy, Date().timeIntervalSince(warmed) > 15 else { return }
+        warmed = Date()
         synth.write(utterance("はい")) { _ in }
     }
-    private var warmed = false
+    private var warmed = Date.distantPast
 
     func say(_ s: String) {
         guard prefs.voice else { return }
@@ -75,7 +75,7 @@ final class Voice: NSObject {
                 if x.isEmpty { self.play(s, t) } else { self.samples += x; self.rate = r }
             }
         }
-        watch(s, t, 0, 3)
+        watch(s, t, 0, 4)
     }
 
     /// 終わりの知らせが来ない時や、音にできない時も、黙ったままにしない。まだ届いている途中なら待つ（文が途中で切れるので）

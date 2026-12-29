@@ -32,7 +32,9 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            MapView(nav: nav, search: search, prefs: prefs, saved: saved, insets: UIEdgeInsets(top: topH, left: 8, bottom: bottomH, right: 8))
+            MapView(nav: nav, search: search, prefs: prefs, saved: saved, insets: UIEdgeInsets(
+                // 案内中は、お知らせや車線が増えても車の場所を変えない（下の枠に隠れるため）
+                top: nav.phase == .guide ? min(topH, 130) : topH, left: 8, bottom: bottomH, right: 8))
                 .ignoresSafeArea()
             if meter, nav.phase == .browse || nav.phase == .guide { MeterView() }
             VStack(spacing: 8) {

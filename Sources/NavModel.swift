@@ -96,7 +96,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var saidReroute = Date.distantPast
     private var lastUpgrade = Date.distantPast
     private var waiting = false                  // 現在地が分かったら、ルートを調べる
-    private var lastFix = Date.distantPast
+    private var lastFix = Date.distantPast, lastStep = Date.distantPast
     private var coastSpeed = 0.0, coasted = 0
     /// 位置が届かない間（トンネルなど）、さっきの速さで進めている
     @Published private(set) var guessing = false
@@ -154,6 +154,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         #endif
         last = l
         lastFix = Date()
+        lastStep = l.timestamp
         if guessing { guessing = false }
         let out = offlineMap && !MapData.covers(GeoPoint(l.coordinate))
         if out != outside { outside = out }
@@ -203,10 +204,11 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func coast() {
         guard phase == .guide, let t = tracker, let g = guide, g.snapped != nil, coastSpeed > 4, coasted < 300,
               Date().timeIntervalSince(lastFix) > 2.5 else { return }
-        let s = g.along + coastSpeed
+        let s = g.along + coastSpeed * max(0, Date().timeIntervalSince(lastStep))
         guard s < g.next.along - 5, t.plan.length - s > 90, let p = t.plan.point(s), let b = t.plan.bearing(s),
               let u = t.update(p, course: b, speed: coastSpeed, accuracy: 10), !u.arrived, !u.offRoute else { return }
         coasted += 1
+        lastStep = Date()
         if !guessing {
             guessing = true
             #if DEBUG
