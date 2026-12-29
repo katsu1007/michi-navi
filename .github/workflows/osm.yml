@@ -1,36 +1,44 @@
-name: 地図データをもらう
-# OpenStreetMap の中部と関西（三重県はこちら。無いと海岸線が切れて陸まで海になる）から愛知のまわりを切り出して、スマホ用にまとめ、release「osm」に置く（新しくしたい時に手で動かす）
+name: 地図データを作る
+# OpenStreetMap の中部と関西から東海三県を切り出して、スマホ用にまとめる
+#   release「osm」＝アプリに初めから入れる愛知のまわりと、切り出した元の物 / release「maps」＝アプリの中でダウンロードする岐阜・三重
+# 新しくしたい時は手で動かす（元の物ももらい直す）
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/osm.yml, tools/make-roads.py, tools/make-map.py]
+    paths: [.github/workflows/osm.yml, tools/make-cells.py, tools/make-roads.py, tools/make-map.py, tools/pack-maps.py]
 permissions:
   contents: write
 concurrency: { group: osm, cancel-in-progress: true }
 jobs:
   get:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    timeout-minutes: 180
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BOX: "135.80,33.65,137.90,36.55" }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -q osmium-tool >/dev/null && pip install -q osmium shapely
       - name: 切り出した物が無い時と、手で動かした時だけ、もらい直す
         run: |
-          if [ "${{ github.event_name }}" = push ] && gh release download osm -p tokai.osm.pbf; then exit 0; fi
+          if [ "${{ github.event_name }}" = push ] && gh release download osm -p wide.osm.pbf; then exit 0; fi
           for r in chubu kansai; do
             curl -sSLf --retry 3 -o $r.pbf https://download.geofabrik.de/asia/japan/$r-latest.osm.pbf
-            osmium extract -b 136.66,34.55,137.84,35.43 $r.pbf -o $r-cut.osm.pbf; rm $r.pbf
+            osmium extract -b $BOX $r.pbf -o $r-cut.osm.pbf; rm $r.pbf
           done
-          osmium merge chubu-cut.osm.pbf kansai-cut.osm.pbf -o tokai.osm.pbf
-          osmium fileinfo -e tokai.osm.pbf | grep -i "multiple versions" | tee v.txt
+          osmium merge chubu-cut.osm.pbf kansai-cut.osm.pbf -o wide.osm.pbf; rm *-cut.osm.pbf
+          osmium fileinfo -e wide.osm.pbf | grep -i "multiple versions" | tee v.txt
           grep -qi ": no" v.txt
-          gh release upload osm tokai.osm.pbf --clobber
+          gh release upload osm wide.osm.pbf --clobber
+      - run: python tools/make-cells.py wide.osm.pbf cells.json && mkdir data maps
       - run: |
           set -e
-          python tools/make-roads.py tokai.osm.pbf roads.bin & a=$!
-          if [ -f tools/make-map.py ]; then python tools/make-map.py tokai.osm.pbf map.bin; fi
-          wait $a; gzip -9 *.bin; ls -la
-          T=$(osmium fileinfo -e -g data.timestamp.last tokai.osm.pbf)
-          gh release delete osm -y --cleanup-tag || true
-          gh release create osm tokai.osm.pbf *.bin.gz --prerelease --title "OpenStreetMap 愛知のまわり $T" --notes "© OpenStreetMap contributors（ODbL）"
+          python tools/make-roads.py wide.osm.pbf cells.json data & a=$!
+          python tools/make-map.py wide.osm.pbf cells.json data $BOX
+          wait $a; ls -la data
+      - run: |
+          set -e
+          python tools/pack-maps.py data maps $(date -u +%Y%m%d)
+          cp data/aichi-roads.bin roads.bin; cp data/aichi-map.bin map.bin; gzip -9 roads.bin map.bin
+          gh release upload osm roads.bin.gz map.bin.gz --clobber
+          gh release view maps >/dev/null 2>&1 || gh release create maps --prerelease --title "地域ごとの地図" --notes "みちナビの中からダウンロードする物。© OpenStreetMap contributors（ODbL）"
+          gh release upload maps maps/*.z --clobber
+          gh release upload maps maps/regions.json --clobber

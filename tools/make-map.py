@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """OpenStreetMap から、オフラインの地図を描くためのデータを作る（道は roads.bin を使うので、ここには細かい道を入れない）
-  python3 tools/make-map.py tokai.osm.pbf Resources/map.bin
+  python3 tools/make-map.py wide.osm.pbf cells.json 出すフォルダ   （地域ごとに aichi-map.bin などを作る。cells.json は make-cells.py）
 © OpenStreetMap contributors、ODbL
 
 形（リトルエンディアン）
@@ -12,11 +12,14 @@
   名前 16B: i32緯度 i32経度(1e-6) u32字の始まり u16字の長さ u8種類 u8出し始める拡大
     種類 0市 1区・町 2町名 3小さい地名 4駅 5交差点 6コンビニ 7ガソリン 8病院 9学校 10公園 11寺社 12店 13食事 14公共 15道の駅・サービスエリア 16駐車場 17その他
 """
-import collections, math, struct, sys, osmium, shapely
+import collections, json, math, struct, sys, osmium, shapely
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import polygonize, unary_union
-src, out = sys.argv[1:3]
-BOX = (136.66, 34.55, 137.84, 35.43)
+src, table, out = sys.argv[1:4]
+BOX = tuple(map(float, sys.argv[4].split(',')))      # 切り出した四角（海を作るのに使う）
+packs = json.load(open(table)); CELL = {tuple(c): k for k, v in packs.items() for c in v}
+WIDE = collections.defaultdict(set)                  # 粗いマスは、かかる地域の全部に入れる
+for (a, b), k in CELL.items(): WIDE[(a // 10, b // 10)].add(k)
 F, C = .01, .1; UF, UC = 2e-6, 1e-5
 fine, coarse = collections.defaultdict(bytearray), collections.defaultdict(bytearray)
 names, coast, stat = [], [], collections.Counter()
@@ -34,6 +37,7 @@ def ring(pts, la0, lo0, u):
         else: b += struct.pack('<bhh', -128, max(-32768, min(32767, a)), max(-32768, min(32767, o)))
     return struct.pack('<H', len(q)) + b
 def put(grid, key, size, unit, kind, rings):
+    if key not in (CELL if size == F else WIDE): return
     rings = [r for r in rings if len(r) > 1][:255]
     if rings: grid[key] += struct.pack('<BB', kind, len(rings)) + b''.join(ring(r, key[0] * size, key[1] * size, unit) for r in rings); stat[kind, size] += 1
 
@@ -60,6 +64,10 @@ def one(pts, size):
     """1つのマスに収まるなら、その番号"""
     la = [p[1] for p in pts]; lo = [p[0] for p in pts]; a, b = fl(min(la) / size), fl(min(lo) / size)
     return (a, b) if fl(max(la) / size) == a and fl(max(lo) / size) == b else None
+def near(pts):
+    """入れる地域にかかっているか"""
+    la = [p[1] for p in pts]; lo = [p[0] for p in pts]
+    return any((a, b) in WIDE for a in range(fl(min(la) * 10), fl(max(la) * 10) + 1) for b in range(fl(min(lo) * 10), fl(max(lo) * 10) + 1))
 def area(r):
     x0, y0 = r[0]; s = 0.
     for i in range(1, len(r) - 1): s += (r[i][0] - x0) * (r[i + 1][1] - y0) - (r[i + 1][0] - x0) * (r[i][1] - y0)
@@ -122,7 +130,7 @@ def name(t, la, lo):
     b = t.get('branch')
     if b and b not in n: n += ' ' + b
     k = label(t) if n else None
-    if k and len(n) < 40: names.append((la, lo, n, *k))
+    if k and len(n) < 40 and (fl(la / F), fl(lo / F)) in CELL: names.append((la, lo, n, *k))
 
 def main():
     keys = ['building', 'natural', 'waterway', 'landuse', 'leisure', 'amenity', 'shop', 'railway', 'highway', 'place', 'tourism', 'office', 'historic', 'public_transport']
@@ -132,7 +140,7 @@ def main():
         if ty == 'n': name(t, o.location.lat, o.location.lon)
         elif ty == 'a':
             outer = [([(n.lon, n.lat) for n in r], [[(n.lon, n.lat) for n in i] for i in o.inner_rings(r)]) for r in o.outer_rings()]
-            if not outer: continue
+            if not outer or not any(near(r) for r, _ in outer): continue
             r0 = outer[0][0]; la = sum(p[1] for p in r0[1:]) / (len(r0) - 1); lo = sum(p[0] for p in r0[1:]) / (len(r0) - 1)
             name(t, la, lo)
             if t.get('building') and t.get('building') != 'no' and t.get('location') != 'underground':
@@ -155,6 +163,7 @@ def main():
             cs = [(n.lon, n.lat) for n in o.nodes if n.location.valid()]
             if len(cs) < 2: continue
             if t.get('natural') == 'coastline': coast.append(cs)
+            if not near(cs): continue
             w, r, h = t.get('waterway'), t.get('railway'), t.get('highway')
             if w in ('river', 'canal') and not t.get('tunnel'): line(cs, 20)
             elif w in ('stream', 'drain', 'ditch') and not t.get('tunnel'): line(cs, 21, far=False)
@@ -178,7 +187,9 @@ def main():
                     for i in tree.query(shapely.Point(mx + nx * s, my + ny * s), predicate='within'): vote[i] += v
         sea = [f for i, f in enumerate(faces) if vote[i] > 0]
         for spot, px, py, want in [('名古屋駅', 136.8815, 35.1709, 0), ('稲沢', 136.813, 35.251, 0), ('桑名駅', 136.684, 35.066, 0), ('岡崎', 137.171, 34.918, 0), ('豊橋駅', 137.383, 34.763, 0),
-                                 ('伊勢湾', 136.75, 34.85, 1), ('三河湾', 137.1, 34.75, 1)]:
+                                 ('伊勢湾', 136.75, 34.85, 1), ('三河湾', 137.1, 34.75, 1),
+                                 ('津', 136.505, 34.734, 0), ('尾鷲', 136.18, 34.075, 0), ('高山', 137.255, 36.14, 0), ('熊野灘', 136.55, 34.0, 1)]:
+            if not frame.contains(shapely.Point(px, py)): continue
             assert any(f.contains(shapely.Point(px, py)) for f in sea) == bool(want), f'{spot} の海と陸が逆'
         for i, f in enumerate(faces):
             if vote[i] > 0: fill(list(f.exterior.coords), [list(q.coords) for q in f.interiors], 1); print('海', round(f.area * 10100, 1), 'km2')
@@ -190,21 +201,24 @@ for n in sorted(names, key=lambda n: n[4]):
     if any((k[0], k[1] + a, k[2] + b) in seen for a in (-1, 0, 1) for b in (-1, 0, 1)): continue
     seen[k] = 1; uniq.append(n)
 uniq.sort(key=lambda n: (fl(n[0] / F), fl(n[1] / F), n[4]))
-text, at, rec, ncell = bytearray(), {}, bytearray(), collections.OrderedDict()
-for la, lo, n, k, z in uniq:
-    b = n.encode()
-    if n not in at: at[n] = len(text); text += b
-    c = (fl(la / F), fl(lo / F)); s = ncell.setdefault(c, [len(rec) // 16, 0]); s[1] += 1
-    rec += struct.pack('<iiIHBB', round(la * 1e6), round(lo * 1e6), at[n], len(b), k, z)
-tab, bodies, lens = bytearray(), [], []
-# 下に敷く物から先に描けるように、種類の順に並べておく必要は無い（描く側で分ける）
-for g in (fine, coarse):
-    p = 0; body = bytearray()
-    for k in sorted(g): tab += struct.pack('<iiII', *k, len(body), len(g[k])); body += g[k]
-    bodies.append(body)
-for k, (s, n) in ncell.items(): tab += struct.pack('<iiII', *k, s, n)
-o1 = 36 + len(tab); o2 = o1 + len(bodies[0]); o3 = o2 + len(bodies[1]); o4 = o3 + len(rec)
-data = b'MAP1' + struct.pack('<8I', len(fine), len(coarse), len(ncell), len(uniq), o1, o2, o3, o4) + tab + bodies[0] + bodies[1] + rec + text
-open(out, 'wb').write(data)
-print('MB', round(len(data) / 1e6, 1), '細かい', round(len(bodies[0]) / 1e6, 1), '粗い', round(len(bodies[1]) / 1e6, 1), '名前', len(uniq)); print(sorted(stat.items()))
-print(sorted(collections.Counter(n[3] for n in uniq).items()))
+def write(pack):
+    text, at, rec, ncell = bytearray(), {}, bytearray(), collections.OrderedDict()
+    for la, lo, n, k, z in uniq:
+        c = (fl(la / F), fl(lo / F))
+        if CELL[c] != pack: continue
+        b = n.encode()
+        if n not in at: at[n] = len(text); text += b
+        s = ncell.setdefault(c, [len(rec) // 16, 0]); s[1] += 1
+        rec += struct.pack('<iiIHBB', round(la * 1e6), round(lo * 1e6), at[n], len(b), k, z)
+    tab, bodies, cnt = bytearray(), [], []
+    for g, has in ((fine, lambda k: CELL[k] == pack), (coarse, lambda k: pack in WIDE[k])):
+        body = bytearray(); ks = [k for k in sorted(g) if has(k)]; cnt.append(len(ks))
+        for k in ks: tab += struct.pack('<iiII', *k, len(body), len(g[k])); body += g[k]
+        bodies.append(body)
+    for k, (s, n) in ncell.items(): tab += struct.pack('<iiII', *k, s, n)
+    o1 = 36 + len(tab); o2 = o1 + len(bodies[0]); o3 = o2 + len(bodies[1]); o4 = o3 + len(rec)
+    data = b'MAP1' + struct.pack('<8I', *cnt, len(ncell), len(rec) // 16, o1, o2, o3, o4) + tab + bodies[0] + bodies[1] + rec + text
+    open(f'{out}/{pack}-map.bin', 'wb').write(data)
+    print(pack, 'MB', round(len(data) / 1e6, 1), '細かい', round(len(bodies[0]) / 1e6, 1), '粗い', round(len(bodies[1]) / 1e6, 1), '名前', len(rec) // 16)
+for k in packs: write(k)
+print(sorted(stat.items())); print(sorted(collections.Counter(n[3] for n in uniq).items()))
