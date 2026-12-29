@@ -17,6 +17,9 @@ final class Voice: NSObject {
     init(_ p: Prefs) {
         prefs = p
         super.init()
+        #if DEBUG
+        for v in Self.list() { DebugLog.add("声 \(Self.name(v)) \(v.identifier)") }
+        #endif
         synth.delegate = self
         // 電話などで止められたら、途中の声は捨てる（古い案内を後から言わない）
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
@@ -52,9 +55,26 @@ final class Voice: NSObject {
         release()
     }
 
+    /// スマホに入っている日本語の声。きれいな順（プレミアム → 拡張 → 初めから入っている軽い声）
+    static func list() -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "ja-JP" && !$0.voiceTraits.contains(.isNoveltyVoice) }
+            .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
+    }
+    static func name(_ v: AVSpeechSynthesisVoice) -> String {
+        let n = v.name.replacingOccurrences(of: "（.*?）|\\(.*?\\)", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return n + (v.quality == .premium ? "（プレミアム）" : v.quality == .enhanced ? "（拡張）" : "（標準）")
+    }
+    /// 選んだ声が消されていたら、一番きれいな声。軽い声しか無い時は、iPhone の決まりの声
+    private static func pick(_ id: String) -> AVSpeechSynthesisVoice? {
+        let l = list()
+        if let v = l.first(where: { $0.identifier == id }) { return v }
+        if let v = l.first, v.quality != .default { return v }
+        return AVSpeechSynthesisVoice(language: "ja-JP")
+    }
+
     private func utterance(_ s: String) -> AVSpeechUtterance {
         let u = AVSpeechUtterance(string: s)
-        u.voice = AVSpeechSynthesisVoice(language: "ja-JP")
+        u.voice = Self.pick(prefs.voiceId)
         u.rate = AVSpeechUtteranceDefaultSpeechRate * Float(prefs.voiceRate)
         u.volume = 1
         return u

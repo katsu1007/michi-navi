@@ -6,6 +6,8 @@ struct SettingsSheet: View {
     @EnvironmentObject var nav: NavModel
     @Environment(\.dismiss) private var dismiss
     @State private var asking = false
+    @State private var voices = Voice.list()
+    @Environment(\.scenePhase) private var scene
 
     var body: some View {
         NavigationStack {
@@ -29,6 +31,10 @@ struct SettingsSheet: View {
                 }
                 Section {
                     Toggle("声で案内する", isOn: $prefs.voice)
+                    Picker("声", selection: $prefs.voiceId) {
+                        Text("自動（一番きれいな声）").tag("")
+                        ForEach(voices, id: \.identifier) { v in Text(Voice.name(v)).tag(v.identifier) }
+                    }
                     Picker("声の速さ", selection: $prefs.voiceRate) {
                         Text("ゆっくり").tag(0.85); Text("ふつう").tag(1.0); Text("速い").tag(1.12)
                     }
@@ -37,6 +43,13 @@ struct SettingsSheet: View {
                     }
                     Toggle("話す間は音楽を小さくする", isOn: $prefs.duck)
                     Button("声を試す") { nav.tryVoice() }.disabled(!prefs.voice)
+                    if !voices.contains(where: { $0.quality != .default }) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("もっと自然な声にする").font(.subheadline.weight(.semibold))
+                            Text("今は、iPhone に初めから入っている軽い声だけです。iPhone の「設定」→「アクセシビリティ」→ 読み上げの項目 →「声」→「日本語」で、「拡張」か「プレミアム」と付いた声をダウンロードすると、ここで使えます。")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     Toggle("寄っておく車線を出す", isOn: $prefs.lanes)
                     Toggle("制限速度を出す", isOn: $prefs.limit)
                     Toggle("オービスを知らせる", isOn: $prefs.camera)
@@ -85,6 +98,8 @@ struct SettingsSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } } }
         }
         .preferredColorScheme(prefs.scheme)
+        // 設定アプリで声を入れて戻って来た時
+        .onChange(of: scene) { _, s in if s == .active { voices = Voice.list() } }
     }
     private func info(_ k: String) -> String { Bundle.main.object(forInfoDictionaryKey: k) as? String ?? "-" }
 }

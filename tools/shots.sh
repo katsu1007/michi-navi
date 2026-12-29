@@ -80,6 +80,11 @@ bugs() {
 }
 if [ "$1" = fix ]; then north; bugs; taps; exit 0; fi
 if [ "$1" = own ]; then own; exit 0; fi
+if [ "$1" = koe ]; then
+  export SIMCTL_CHILD_DEMO_SET=1; run; sleep 12; shot v1-settei
+  grep "声 " "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" | sed 's/^/記録 /'
+  say -v "?" | grep ja_JP | sed 's/^/記録 Mac /'; exit 0
+fi
 if [ "$1" = all ]; then own; fi
 run; sleep 14; shot 1-home
 export SIMCTL_CHILD_DEMO_AT=34.9835,137.1695,280 ; run; sleep 13; shot 2-chiban

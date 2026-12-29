@@ -105,6 +105,7 @@ if let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/banchi.bin")
     ok(near(35.215266, 136.788612).contains(68), "白山町68")
     ok(b.points(south: 35.6, west: 139.7, north: 35.61, east: 139.71).isEmpty, "愛知の外は空")
 } else { ok(false, "番地のデータを読む") }
+ok(NavText.phrase(Maneuver(along: 0, text: "下津で右方向 県道62号（名古屋方面）へ", kind: .right)) == "下津で右方向、県道62号、名古屋方面へ", "声の文の切れ目")
 // 道が重なる所：輪を回って、同じ場所の上をもう一度通る
 do {
     var ring = [at(-300, 0), at(0, 0)]

@@ -29,7 +29,7 @@ jobs:
       - run: sh tools/fetch-data.sh
       - run: curl -sSLf --retry 3 -o x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip && unzip -q x.zip -d xg && ./xg/xcodegen/bin/xcodegen generate
       - name: 組み立てて画面を撮る
-        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || contains(github.event.head_commit.message, '[画面:絵]') && 'tile' || contains(github.event.head_commit.message, '[画面:直し]') && 'fix' || contains(github.event.head_commit.message, '[画面:全部]') && 'all' || '' }}
+        run: sh tools/shots.sh ${{ contains(github.event.head_commit.message, '[画面:確認]') && 'place' || contains(github.event.head_commit.message, '[画面:電波なし]') && 'own' || contains(github.event.head_commit.message, '[画面:絵]') && 'tile' || contains(github.event.head_commit.message, '[画面:声]') && 'koe' || contains(github.event.head_commit.message, '[画面:直し]') && 'fix' || contains(github.event.head_commit.message, '[画面:全部]') && 'all' || '' }}
       - name: 画面を置く
         if: always()
         run: |

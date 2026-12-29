@@ -4,6 +4,8 @@ import SwiftUI
 /// 設定。端末に残る
 final class Prefs: ObservableObject {
     @AppStorage("voice") var voice = true
+    /// 選んだ声（空＝入っている中で一番きれいな声）
+    @AppStorage("voiceId") var voiceId = ""
     @AppStorage("voiceRate") var voiceRate = 1.0
     /// 声を何倍まで持ち上げるか
     @AppStorage("voiceBoost") var voiceBoost = 2.8

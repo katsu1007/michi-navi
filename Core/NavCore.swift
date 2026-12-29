@@ -135,7 +135,12 @@ enum NavText {
         return "\(Int(max(1, (m / 100).rounded())) * 100)メートル"
     }
     static func phrase(_ m: Maneuver) -> String {
-        m.text.replacingOccurrences(of: " ", with: "、").replacingOccurrences(of: "　", with: "、")
+        // 「県道62号（名古屋方面）へ」→「県道62号、名古屋方面へ」。文の切れ目が自然になる
+        var s = m.text
+        for c in [" ", "　", "（", "("] { s = s.replacingOccurrences(of: c, with: "、") }
+        for c in ["）", ")"] { s = s.replacingOccurrences(of: c, with: "") }
+        while s.contains("、、") { s = s.replacingOccurrences(of: "、、", with: "、") }
+        return s.trimmingCharacters(in: CharacterSet(charactersIn: "、"))
     }
 }
 
