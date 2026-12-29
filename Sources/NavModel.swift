@@ -121,6 +121,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.pausesLocationUpdatesAutomatically = false
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
+        // 案内していない時のオービスの声も、最初から大きい声で言えるように
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.voice.warm() }
     }
 
     var route: RouteChoice? { phase == .guide ? current : choices.first { $0.id == chosen } }
@@ -146,7 +148,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         #if DEBUG
         if phase == .guide, ProcessInfo.processInfo.environment["DEMO_TUNNEL"] != nil {
             let t = Date().timeIntervalSince(startedAt)
-            if t > 26, t < 44 { return }
+            if t > 26, t < 80 { return }
+            if guessing { DebugLog.add("推定おわり \(Int(guide?.along ?? 0))m") ; checkGuess = true }
         }
         #endif
         last = l
@@ -167,6 +170,9 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         coasted = 0
         if phase == .guide, let t = tracker,
            let u = t.update(GeoPoint(l.coordinate), course: course, speed: v, accuracy: l.horizontalAccuracy) {
+            #if DEBUG
+            if checkGuess { checkGuess = false; DebugLog.add("本当の位置 \(Int(u.along))m") }
+            #endif
             guide = u
             if let s = u.snapped, u.offset < 25 { p.lat = s.lat; p.lon = s.lon; p.heading = u.bearing }
             arrival = Date().addingTimeInterval(rest(u.along) * pace)
@@ -201,7 +207,12 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard s < g.next.along - 5, t.plan.length - s > 90, let p = t.plan.point(s), let b = t.plan.bearing(s),
               let u = t.update(p, course: b, speed: coastSpeed, accuracy: 10), !u.arrived, !u.offRoute else { return }
         coasted += 1
-        if !guessing { guessing = true }
+        if !guessing {
+            guessing = true
+            #if DEBUG
+            DebugLog.add("推定はじめ \(Int(g.along))m")
+            #endif
+        }
         guide = u
         arrival = Date().addingTimeInterval(rest(u.along) * pace)
         if let w = u.speech { voice.say(w) }
@@ -243,7 +254,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     #if DEBUG
-    private var startedAt = Date.distantPast
+    private var startedAt = Date.distantPast, checkGuess = false
     func demoOffline() { bag = []; linkChanged(false) }
     #endif
     private func linkChanged(_ ok: Bool) {

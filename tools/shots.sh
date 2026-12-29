@@ -69,13 +69,13 @@ bugs() {
   export SIMCTL_CHILD_DEMO_WEAK=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815; run; sleep 8; shot b1-machi; sleep 9; shot b2-jibun
   rm -f "$D/said.txt"
   export SIMCTL_CHILD_DEMO_TUNNEL=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; sleep 23; drive
-  sleep 12; shot b3-mae; sleep 12; shot b4-tunnel; sleep 6; shot b5-tunnel; sleep 14; shot b6-ato
+  sleep 12; shot b3-mae; sleep 5; shot b4-tunnel; sleep 5; shot b5-tunnel; sleep 45; shot b6-ato
   sed 's/^/記録 トンネル /' "$D/said.txt" || true; rm -f "$D/said.txt"
   xcrun simctl location $ID set 35.39568,136.99919; run; sleep 12
   cam() { xcrun simctl location $ID start --speed=12 --interval=1 35.39568,136.99919 35.39845,137.00076 35.40011,137.00160 35.40150,137.00235; }
   cam; sleep 14; shot b7-orbis; sleep 40; shot b8-ato
   xcrun simctl location $ID set 35.39568,136.99919; sleep 95; cam; sleep 20; shot b9-orbis2
-  echo "記録 オービスの声（2回が正しい）$(grep -c オービス "$D/said.txt")"; sed 's/^/記録 オービス /' "$D/said.txt" || true
+  echo "記録 オービスの声（2回が正しい）$(grep オービス "$D/said.txt" | grep -vcE "^. (音 |音にできず)")"; sed 's/^/記録 オービス /' "$D/said.txt" || true
   xcrun simctl location $ID set 35.2510,136.8130
 }
 if [ "$1" = fix ]; then north; bugs; taps; exit 0; fi
