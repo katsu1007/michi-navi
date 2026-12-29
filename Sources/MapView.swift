@@ -283,8 +283,15 @@ struct MapView: UIViewRepresentable {
             m.removeOverlays(old)
             if nav.phase == .choose, fresh, let r {
                 let c = r.plan.points.map(\.coordinate)
-                m.setVisibleMapRect(MKPolyline(coordinates: c, count: c.count).boundingMapRect,
-                                    edgePadding: UIEdgeInsets(top: insets.top + 60, left: 50, bottom: insets.bottom + 30, right: 50), animated: true)
+                // 上の知らせと下の札の分は layoutMargins に入れてある。ここでも足すと2重に引かれて、ルートが小さくなる
+                let box = MKPolyline(coordinates: c, count: c.count).boundingMapRect
+                m.setVisibleMapRect(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 30, right: 40), animated: true)
+                #if DEBUG
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    let a = m.convert(MKMapPoint(x: box.minX, y: box.minY).coordinate, toPointTo: m), b = m.convert(MKMapPoint(x: box.maxX, y: box.maxY).coordinate, toPointTo: m)
+                    DebugLog.add("ルートの枠 上\(Int(a.y)) 下\(Int(b.y)) 左\(Int(a.x)) 右\(Int(b.x)) 画面\(Int(m.bounds.width))x\(Int(m.bounds.height)) 余白 上\(Int(insets.top)) 下\(Int(insets.bottom))")
+                }
+                #endif
             }
         }
 

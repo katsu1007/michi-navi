@@ -84,7 +84,7 @@ if [ "$1" = own ]; then own; exit 0; fi
 if [ "$1" = area ]; then
   export SIMCTL_CHILD_DEMO_AT=35.298866,137.168668,280; run; sleep 13; shot g1-kasahara
   export SIMCTL_CHILD_DEMO_AT=34.956984,136.590680,280; run; sleep 13; shot g2-yokkaichi
-  taps testRegion; sed 's/^/記録 絵の時間 /' "$(xcrun simctl get_app_container $ID $B data)/Documents/tiles.txt" | tail -60 || true; ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"; exit 0
+  taps testRegion; grep ルートの枠 "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" | sed 's/^/記録 /' || true; sed 's/^/記録 絵の時間 /' "$(xcrun simctl get_app_container $ID $B data)/Documents/tiles.txt" | tail -60 || true; ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"; exit 0
 fi
 if [ "$1" = koe ]; then
   export SIMCTL_CHILD_DEMO_SET=1; run; sleep 12; shot v1-settei
