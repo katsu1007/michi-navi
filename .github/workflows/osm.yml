@@ -19,16 +19,19 @@ jobs:
       - run: sudo apt-get install -y -q osmium-tool >/dev/null && pip install -q osmium shapely
       - name: 切り出した物が無い時と、手で動かした時だけ、もらい直す
         run: |
-          if [ "${{ github.event_name }}" = push ] && gh release download osm -p wide.osm.pbf; then exit 0; fi
+          if [ "${{ github.event_name }}" = push ] && gh release download osm -p wide.osm.pbf -p admin.osm.pbf && [ -f admin.osm.pbf ]; then exit 0; fi
           for r in chubu kansai; do
             curl -sSLf --retry 3 -o $r.pbf https://download.geofabrik.de/asia/japan/$r-latest.osm.pbf
-            osmium extract -b $BOX $r.pbf -o $r-cut.osm.pbf; rm $r.pbf
+            osmium extract -b $BOX $r.pbf -o $r-cut.osm.pbf
+            # 県の形は、四角で切ると欠ける（三重は海の境目が四角の外に出る）ので、切る前から取る
+            osmium tags-filter $r.pbf r/admin_level=4 -o $r-admin.osm.pbf; rm $r.pbf
           done
           osmium merge chubu-cut.osm.pbf kansai-cut.osm.pbf -o wide.osm.pbf; rm *-cut.osm.pbf
+          osmium merge chubu-admin.osm.pbf kansai-admin.osm.pbf -o admin.osm.pbf
           osmium fileinfo -e wide.osm.pbf | grep -i "multiple versions" | tee v.txt
           grep -qi ": no" v.txt
-          gh release upload osm wide.osm.pbf --clobber
-      - run: python tools/make-cells.py wide.osm.pbf cells.json && mkdir data maps
+          gh release upload osm wide.osm.pbf admin.osm.pbf --clobber
+      - run: python tools/make-cells.py admin.osm.pbf cells.json && mkdir data maps
       - run: |
           set -e
           python tools/make-roads.py wide.osm.pbf cells.json data & a=$!

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """0.01度のマスごとに、どの地域のデータに入れるかを決める
-  python3 tools/make-cells.py wide.osm.pbf cells.json
+  python3 tools/make-cells.py admin.osm.pbf cells.json   （県の境界だけを抜き出した物。osm.yml）
 愛知＝アプリに初めから入れる四角（愛知県のまわり）。残りを県の形（OpenStreetMap の境界）で分ける。県境の外側も約3kmは入れる。
 地域を増やす時は PREF に足し、osm.yml の切り出す四角を広げる
 """
