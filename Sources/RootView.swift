@@ -123,7 +123,7 @@ struct RootView: View {
         if e["DEMO_HIST"] != nil { search.text = "コメダ"; _ = await search.submit(); search.clear(); history = true }
         if let t = e["DEMO_TO"]?.split(separator: ",").compactMap({ Double($0) }), t.count == 2 {
             while nav.puck == nil { try? await Task.sleep(for: .seconds(1)) }
-            nav.show(Place(name: "名古屋駅", address: "愛知県名古屋市", lat: t[0], lon: t[1]))
+            nav.show(Place(name: e["DEMO_TO_NAME"] ?? "名古屋駅", address: e["DEMO_TO_NAME"] == nil ? "愛知県名古屋市" : "", lat: t[0], lon: t[1]))
             try? await Task.sleep(for: .seconds(10))
             nav.openRoutes()
             try? await Task.sleep(for: .seconds(8))

@@ -49,7 +49,7 @@ taps() {
   python3 -c "import json,shutil
 for t in json.load(open('att/manifest.json')):
   for a in t['attachments']:
-    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
+    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6','a7','a8') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
   xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | grep -E "failureText|result|passedTests"
   [ -z "$BAD" ] && echo "記録 押す試験は合格" || echo "記録 押す試験は不合格"
 }
@@ -84,7 +84,7 @@ if [ "$1" = own ]; then own; exit 0; fi
 if [ "$1" = area ]; then
   export SIMCTL_CHILD_DEMO_AT=35.298866,137.168668,280; run; sleep 13; shot g1-kasahara
   export SIMCTL_CHILD_DEMO_AT=34.956984,136.590680,280; run; sleep 13; shot g2-yokkaichi
-  taps testRegion; ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"; exit 0
+  taps testRegion; sed 's/^/記録 絵の時間 /' "$(xcrun simctl get_app_container $ID $B data)/Documents/tiles.txt" | tail -60 || true; ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"; exit 0
 fi
 if [ "$1" = koe ]; then
   export SIMCTL_CHILD_DEMO_SET=1; run; sleep 12; shot v1-settei

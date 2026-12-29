@@ -48,8 +48,8 @@ final class Taps: XCTestCase {
         app.launchEnvironment = ["DEMO_OWN": "1", "DEMO_AT": "34.7341,136.5103,2500"]
         app.launch(); sleep(12); shot("a4-tsu")
         app.terminate()
-        app.launchEnvironment = ["DEMO_OWN": "1", "DEMO_TO": "34.7341,136.5103"]
-        app.launch(); sleep(25); shot("a5-route")
+        app.launchEnvironment = ["DEMO_OWN": "1", "DEMO_TO": "34.7341,136.5103", "DEMO_TO_NAME": "津駅"]
+        app.launch(); sleep(25); shot("a5-route"); sleep(12); shot("a7-route"); sleep(20); shot("a8-route")
         app.terminate()
         app.launchEnvironment = ["DEMO_SET": "1"]
         app.launch()
