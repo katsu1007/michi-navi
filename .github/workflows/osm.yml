@@ -26,8 +26,8 @@ jobs:
             # 県の形は、四角で切ると欠ける（三重は海の境目が四角の外に出る）ので、切る前から取る
             osmium tags-filter $r.pbf r/admin_level=4 -o $r-admin.osm.pbf; rm $r.pbf
           done
-          osmium merge chubu-cut.osm.pbf kansai-cut.osm.pbf -o wide.osm.pbf; rm *-cut.osm.pbf
-          osmium merge chubu-admin.osm.pbf kansai-admin.osm.pbf -o admin.osm.pbf
+          osmium merge chubu-cut.osm.pbf kansai-cut.osm.pbf --overwrite -o wide.osm.pbf; rm *-cut.osm.pbf
+          osmium merge chubu-admin.osm.pbf kansai-admin.osm.pbf --overwrite -o admin.osm.pbf
           osmium fileinfo -e wide.osm.pbf | grep -i "multiple versions" | tee v.txt
           grep -qi ": no" v.txt
           gh release upload osm wide.osm.pbf admin.osm.pbf --clobber
