@@ -87,6 +87,10 @@ final class RegionStore: ObservableObject {
                     try await Self.unpack(tmp, to, f)
                     name[f.kind] = to.lastPathComponent
                     done += f.size
+                    #if DEBUG
+                    // 「やめる」を押す試験のために、1つ目の後で待つ
+                    if f != r.files.last, ProcessInfo.processInfo.environment["DEMO_SLOW"] == r.id { try await Task.sleep(for: .seconds(60)) }
+                    #endif
                 }
                 progress[r.id] = 1
                 try Task.checkCancellation()

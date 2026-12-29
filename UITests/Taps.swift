@@ -28,6 +28,7 @@ final class Taps: XCTestCase {
     func testRegion() {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launchEnvironment["DEMO_SLOW"] = "gifu"
         app.launch()
         tap(app.buttons["設定"], "下の「設定」")
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'オフラインの地図'")).firstMatch
@@ -37,11 +38,9 @@ final class Taps: XCTestCase {
         shot("a1-list")
         // 途中でやめると、入れる前に戻る
         tap(app.buttons["岐阜県の地図を入れる"], "岐阜の「入れる」")
-        shot("a2-down")
-        if app.buttons["やめる"].exists {
-            app.buttons["やめる"].firstMatch.tap()
-            if !app.buttons["岐阜県の地図を入れる"].waitForExistence(timeout: 30) { shot("x-yameru"); XCTAssertTrue(app.buttons["岐阜県の地図を消す"].exists, "やめた後の表示がおかしい") }
-        }
+        sleep(6); shot("a2-down")
+        tap(app.buttons["やめる"], "「やめる」")
+        if !app.buttons["岐阜県の地図を入れる"].waitForExistence(timeout: 20) { shot("x-yameru"); XCTFail("やめた後の表示がおかしい") }
         tap(app.buttons["三重県の地図を入れる"], "三重の「入れる」")
         if !app.buttons["三重県の地図を消す"].waitForExistence(timeout: 300) { shot("x-shippai"); XCTFail("三重県の地図が入らない") }
         shot("a3-done")
