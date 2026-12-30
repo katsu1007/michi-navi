@@ -50,4 +50,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build -quiet
           mkdir Payload && cp -R build/Release-iphoneos/MichiNavi.app Payload/ && zip -qr MichiNavi.ipa Payload
           gh release delete ipa-latest -y --cleanup-tag || true
-          gh release create ipa-latest MichiNavi.ipa --title "みちナビ 最新版" --notes "自動で作った物"
+          # 番号の付いた名前でも置く（同じ名前だと、前に落とした古い物と間違える）
+          V=$(sed -n 's/.*CURRENT_PROJECT_VERSION: "\([0-9]*\)".*/\1/p' project.yml); cp MichiNavi.ipa "MichiNavi-$V.ipa"
+          gh release create ipa-latest MichiNavi.ipa "MichiNavi-$V.ipa" --title "みちナビ 最新版" --notes "自動で作った物"
