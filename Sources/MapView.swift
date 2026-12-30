@@ -7,6 +7,7 @@ final class TouchWatch: UIGestureRecognizer {
     var down: (CGPoint) -> Void = { _ in }, moved: () -> Void = {}, up: (CGPoint) -> Void = { _ in }
     private var starts: [ObjectIdentifier: CGPoint] = [:]
     private var last = CGPoint.zero, lifted = Date.distantPast, told = false
+    private(set) var most = 0
     init() {
         super.init(target: nil, action: nil)
         cancelsTouchesInView = false; delaysTouchesBegan = false; delaysTouchesEnded = false
@@ -17,7 +18,8 @@ final class TouchWatch: UIGestureRecognizer {
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
         let fresh = starts.isEmpty
         for x in t { last = x.location(in: view); starts[ObjectIdentifier(x)] = last }
-        if fresh { told = false; down(last) }
+        if fresh { told = false; most = 0; down(last) }
+        most = max(most, starts.count)
         // 2本の指と、続けて2回（拡大）は、動かす前から「自分で動かす」と見る
         if starts.count > 1 || fresh && Date().timeIntervalSince(lifted) < 0.35 { tell() }
     }
@@ -326,7 +328,7 @@ struct MapView: UIViewRepresentable {
                 guard let self, let m else { return }
                 self.fingers = false
                 #if DEBUG
-                self.probe(m, at, "離した")
+                self.probe(m, at, "離した", (m.gestureRecognizers ?? []).compactMap { ($0 as? TouchWatch)?.most }.first ?? 0)
                 #endif
                 self.back?.cancel()
                 // 軽く触っただけなら、止めた所からすぐ追いかけ直す
@@ -342,13 +344,14 @@ struct MapView: UIViewRepresentable {
         }
         #if DEBUG
         /// 確かめ用：指で動かした分だけ地図が動いたか、画面が固まらなかったか
-        private var grabbed = CLLocationCoordinate2D(), grabAt = CGPoint.zero, stall: Stall?
+        private var farWas = 0, grabbed = CLLocationCoordinate2D(), grabAt = CGPoint.zero, stall: Stall?
         private final class Stall {
             var last = CACurrentMediaTime(), worst = 0.0, link: CADisplayLink?
             @objc func tick() { let n = CACurrentMediaTime(); worst = max(worst, n - last); last = n }
         }
-        private func probe(_ m: MKMapView, _ at: CGPoint, _ what: String) {
+        private func probe(_ m: MKMapView, _ at: CGPoint, _ what: String, _ count: Int = 0) {
             if what == "触った" {
+                farWas = Int(m.camera.centerCoordinateDistance)
                 grabbed = m.convert(at, toCoordinateFrom: m); grabAt = at
                 let s = Stall(); s.link = CADisplayLink(target: s, selector: #selector(Stall.tick)); s.link?.add(to: .main, forMode: .common); stall = s
                 return
@@ -358,7 +361,7 @@ struct MapView: UIViewRepresentable {
                 try? await Task.sleep(for: .seconds(3))
                 let q = m.convert(self.grabbed, toPointTo: m)
                 self.stall?.link?.invalidate()
-                DebugLog.add("指の動き \(Int(hypot(at.x - self.grabAt.x, at.y - self.grabAt.y))) ずれ \(Int(hypot(p.x - at.x, p.y - at.y))) 3秒後のずれ \(Int(hypot(q.x - at.x, q.y - at.y))) 追尾 \(follow)→\(self.nav.follow) 遠さ \(Int(m.camera.centerCoordinateDistance)) 一番長い固まり \(Int((self.stall?.worst ?? 0) * 1000))ms 番地 \(self.numbers.count) 速さ \(self.nav.speedKmh)")
+                DebugLog.add("指の動き \(Int(hypot(at.x - self.grabAt.x, at.y - self.grabAt.y))) ずれ \(Int(hypot(p.x - at.x, p.y - at.y))) 3秒後のずれ \(Int(hypot(q.x - at.x, q.y - at.y))) 追尾 \(follow)→\(self.nav.follow) 本数 \(count) 遠さ \(self.farWas)→\(Int(m.camera.centerCoordinateDistance)) 一番長い固まり \(Int((self.stall?.worst ?? 0) * 1000))ms 番地 \(self.numbers.count) 速さ \(self.nav.speedKmh)")
             }
         }
         #endif

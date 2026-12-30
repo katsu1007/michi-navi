@@ -93,19 +93,21 @@ final class Taps: XCTestCase {
     func testTouch() {
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-northUp", "YES"]
         app.launchEnvironment = ["DEMO_TO": "35.1709,136.8815", "DEMO_GO": "1"]
-        app.launch(); sleep(45); shot("s1-mae")
+        app.launch(); sleep(45)
         let map = app.maps.firstMatch.exists ? app.maps.firstMatch : app
         func drag(_ from: CGFloat, _ to: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: from))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: to)), withVelocity: 500, thenHoldForDuration: 0.3)
         }
-        drag(0.42, 0.62); shot("s2-zurasu")
-        // ボタンで戻してすぐ、もう一度動かす
-        tap(app.buttons["現在地に戻る"], "「現在地に戻る」"); drag(0.6, 0.45); shot("s3-botan")
-        sleep(16); shot("s4-modoru")   // 10秒で追いかけに戻る
-        map.pinch(withScale: 2, velocity: 2); shot("s5-kakudai")
-        sleep(16)
-        map.pinch(withScale: 0.5, velocity: -2); shot("s6-shukusho")
-        sleep(16); shot("s7-modoru"); app.terminate()
+        drag(0.42, 0.62); sleep(16)
+        map.pinch(withScale: 2, velocity: 2); shot("s1-kakudai"); sleep(16)
+        map.pinch(withScale: 0.5, velocity: -2); shot("s2-shukusho"); sleep(16)
+        map.twoFingerTap(); sleep(2); shot("s3-nihon"); sleep(14)
+        map.doubleTap(); sleep(2); shot("s4-nikai"); app.terminate()
+        // 案内していない時（上に札が無いので、2本とも地図に乗る）
+        app.launchEnvironment = [:]
+        app.launch(); sleep(20)
+        map.pinch(withScale: 0.5, velocity: -2); shot("s5-shukusho"); sleep(6)
+        map.pinch(withScale: 2, velocity: 2); shot("s6-kakudai"); sleep(6); app.terminate()
     }
 }
