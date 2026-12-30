@@ -1,5 +1,40 @@
 import MapKit
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
+
+/// 指が触れた・動かした・離れたを、地図が動いている途中でもすぐ知る。地図の操作の邪魔はしない
+final class TouchWatch: UIGestureRecognizer {
+    var down: (CGPoint) -> Void = { _ in }, moved: () -> Void = {}, up: (CGPoint) -> Void = { _ in }
+    private var starts: [ObjectIdentifier: CGPoint] = [:]
+    private var last = CGPoint.zero, lifted = Date.distantPast, told = false
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false; delaysTouchesBegan = false; delaysTouchesEnded = false
+    }
+    override func canPrevent(_ g: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by g: UIGestureRecognizer) -> Bool { false }
+    private func tell() { if !told { told = true; moved() } }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
+        let fresh = starts.isEmpty
+        for x in t { last = x.location(in: view); starts[ObjectIdentifier(x)] = last }
+        if fresh { told = false; down(last) }
+        // 2本の指と、続けて2回（拡大）は、動かす前から「自分で動かす」と見る
+        if starts.count > 1 || fresh && Date().timeIntervalSince(lifted) < 0.35 { tell() }
+    }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent) {
+        for x in t {
+            last = x.location(in: view)
+            if let a = starts[ObjectIdentifier(x)], hypot(last.x - a.x, last.y - a.y) > 8 { tell() }
+        }
+    }
+    private func leave(_ t: Set<UITouch>) {
+        for x in t { last = x.location(in: view); starts[ObjectIdentifier(x)] = nil }
+        if starts.isEmpty { lifted = Date(); up(last); state = .failed }
+    }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { leave(t) }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { leave(t) }
+    override func reset() { if !starts.isEmpty { starts = [:]; up(last) } }
+}
 
 final class PuckAnnotation: NSObject, MKAnnotation { @objc dynamic var coordinate = CLLocationCoordinate2D() }
 final class BanchiAnnotation: NSObject, MKAnnotation {
@@ -67,6 +102,7 @@ struct MapView: UIViewRepresentable {
         }
         #endif
         m.addGestureRecognizer(UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.long(_:))))
+        context.coordinator.watch(m)
         return m
     }
 
@@ -217,7 +253,120 @@ struct MapView: UIViewRepresentable {
             numbers = numbers.filter { keep.contains(key($0.coordinate)) } + new
         }
 
-        func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { numbersSync(m); namesSync(m) }
+        func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) {
+            // 車を追いかけて少しずつ動かしている間は、1コマごとには出し直さない（位置が来るたびに1回）
+            guard link == nil || fingers || !nav.follow else { return }
+            numbersSync(m); namesSync(m)
+        }
+
+        // MARK: 追いかける動き
+
+        /// 地図の見え方。1コマずつ自分で動かす（任せると、動いている間は指で触っても地図が動かない）
+        private struct Look { var lat, lon, far: Double; var pitch: CGFloat; var heading: Double }
+        private var link: CADisplayLink?
+        private weak var map: MKMapView?
+        private var lookFrom: Look?, lookTo: Look?, lookNow: Look?
+        private var carFrom: Puck?, carTo: Puck?, carNow: Puck?
+        private var glideAt = 0.0, glideFor = 1.0, glideEase = false
+
+        private func glide(_ m: MKMapView, to look: Look?, car: Puck, seconds: Double, ease: Bool) {
+            map = m
+            let c = m.camera
+            // 追いかけ続けている時は前の続きから。指で動かした後は、今見えている所から
+            lookFrom = look == nil ? nil : lookNow ?? Look(lat: c.centerCoordinate.latitude, lon: c.centerCoordinate.longitude,
+                                                          far: c.centerCoordinateDistance, pitch: c.pitch, heading: c.heading)
+            lookTo = look
+            carFrom = carNow ?? car; carTo = car
+            glideAt = CACurrentMediaTime(); glideFor = seconds; glideEase = ease
+            if link == nil {
+                let l = CADisplayLink(target: self, selector: #selector(step))
+                l.add(to: .main, forMode: .common); link = l
+            }
+        }
+        @objc private func step() {
+            guard let m = map, let a = carFrom, let b = carTo else { link?.invalidate(); link = nil; return }
+            var k = min(1, max(0, (CACurrentMediaTime() - glideAt) / glideFor))
+            let done = k >= 1
+            if glideEase { k = k * k * (3 - 2 * k) }
+            func mix(_ x: Double, _ y: Double) -> Double { x + (y - x) * k }
+            func turn(_ x: Double, _ y: Double) -> Double { x + ((y - x + 540).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) * k - 180 * k }
+            let car = Puck(lat: mix(a.lat, b.lat), lon: mix(a.lon, b.lon), heading: turn(a.heading, b.heading))
+            carNow = car
+            if let f = lookFrom, let t = lookTo {
+                let n = Look(lat: mix(f.lat, t.lat), lon: mix(f.lon, t.lon), far: mix(f.far, t.far),
+                             pitch: CGFloat(mix(Double(f.pitch), Double(t.pitch))), heading: turn(f.heading, t.heading))
+                lookNow = n
+                m.setCamera(MKMapCamera(lookingAtCenter: .init(latitude: n.lat, longitude: n.lon), fromDistance: n.far, pitch: n.pitch, heading: n.heading), animated: false)
+            }
+            puck.coordinate = car.coordinate
+            m.view(for: puck)?.transform = CGAffineTransform(rotationAngle: (car.heading - (lookNow?.heading ?? m.camera.heading)) * .pi / 180)
+            if done { link?.invalidate(); link = nil }
+        }
+
+        // MARK: 指
+
+        private var fingers = false
+        func watch(_ m: MKMapView) {
+            let w = TouchWatch()
+            w.down = { [weak self, weak m] at in
+                guard let self, let m else { return }
+                #if DEBUG
+                self.probe(m, at, "触った")
+                if Self.way == "old" { return }
+                if Self.way == "stop" { let c = m.camera; UIView.performWithoutAnimation { m.setCamera(c, animated: false) } }
+                #endif
+                // 触った瞬間に地図を止める。車だけは動かし続ける
+                self.fingers = true
+                self.lookFrom = nil; self.lookTo = nil; self.lookNow = nil
+            }
+            w.moved = { [weak self] in
+                guard let self else { return }
+                #if DEBUG
+                if Self.way == "old" { return }
+                #endif
+                self.back?.cancel()
+                if self.nav.follow { self.nav.follow = false }
+            }
+            w.up = { [weak self, weak m] at in
+                guard let self, let m else { return }
+                self.fingers = false
+                #if DEBUG
+                self.probe(m, at, "離した")
+                if Self.way == "old" { return }
+                #endif
+                self.back?.cancel()
+                guard self.nav.phase == .guide, !self.nav.follow else { return }
+                self.back = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled, let self, !self.fingers, self.nav.phase == .guide else { return }
+                    self.nav.follow = true
+                }
+            }
+            m.addGestureRecognizer(w)
+        }
+        #if DEBUG
+        /// 確かめ用：指で動かした分だけ地図が動いたか、画面が固まらなかったか
+        static let way = ProcessInfo.processInfo.environment["DEMO_TOUCH"] ?? "link"
+        private var grabbed = CLLocationCoordinate2D(), grabAt = CGPoint.zero, stall: Stall?
+        private final class Stall {
+            var last = CACurrentMediaTime(), worst = 0.0, link: CADisplayLink?
+            @objc func tick() { let n = CACurrentMediaTime(); worst = max(worst, n - last); last = n }
+        }
+        private func probe(_ m: MKMapView, _ at: CGPoint, _ what: String) {
+            if what == "触った" {
+                grabbed = m.convert(at, toCoordinateFrom: m); grabAt = at
+                let s = Stall(); s.link = CADisplayLink(target: s, selector: #selector(Stall.tick)); s.link?.add(to: .main, forMode: .common); stall = s
+                return
+            }
+            let p = m.convert(grabbed, toPointTo: m), follow = nav.follow
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                let q = m.convert(self.grabbed, toPointTo: m)
+                self.stall?.link?.invalidate()
+                DebugLog.add("指 \(Self.way) 指の動き \(Int(hypot(at.x - self.grabAt.x, at.y - self.grabAt.y))) ずれ \(Int(hypot(p.x - at.x, p.y - at.y))) 3秒後のずれ \(Int(hypot(q.x - at.x, q.y - at.y))) 追尾 \(follow)→\(self.nav.follow) 一番長い固まり \(Int((self.stall?.worst ?? 0) * 1000))ms 番地 \(self.numbers.count) 速さ \(self.nav.speedKmh)")
+            }
+        }
+        #endif
 
         private func puckSync(_ m: MKMapView) {
             guard let p = nav.puck, UIApplication.shared.applicationState != .background else { return }
@@ -232,7 +381,7 @@ struct MapView: UIViewRepresentable {
             let northUp = nav.prefs.northUp
             let heading = northUp ? 0 : p.heading
             var cam: MKMapCamera?
-            if nav.follow {
+            if nav.follow, !fingers {
                 // 速いほど遠くまで見せる
                 let far = guide ? 700 + Double(min(nav.speedKmh, 100)) * 14 : 2200
                 let pitch: CGFloat = guide && !northUp ? 50 : 0
@@ -245,6 +394,10 @@ struct MapView: UIViewRepresentable {
                 cam = MKMapCamera(lookingAtCenter: c, fromDistance: far, pitch: pitch, heading: heading)
             }
             let mapHeading = cam?.heading ?? m.camera.heading
+            var smooth = true
+            #if DEBUG
+            smooth = Self.way == "link"
+            #endif
             let turn = {
                 self.puck.coordinate = p.coordinate
                 m.view(for: self.puck)?.transform = CGAffineTransform(rotationAngle: (p.heading - mapHeading) * .pi / 180)
@@ -252,6 +405,12 @@ struct MapView: UIViewRepresentable {
             if first {
                 if let c = cam { m.setCamera(c, animated: false) }
                 turn()
+                carNow = p
+            } else if smooth {
+                if cam == nil { lookNow = nil }
+                glide(m, to: cam.map { Look(lat: $0.centerCoordinate.latitude, lon: $0.centerCoordinate.longitude, far: $0.centerCoordinateDistance, pitch: $0.pitch, heading: $0.heading) },
+                      car: p, seconds: entering ? 0.6 : 1, ease: entering)
+                if cam != nil { numbersSync(m); namesSync(m) }
             } else {
                 UIView.animate(withDuration: entering ? 0.6 : 1.0, delay: 0,
                                options: [entering ? .curveEaseInOut : .curveLinear, .beginFromCurrentState, .allowUserInteraction]) {
@@ -349,6 +508,11 @@ struct MapView: UIViewRepresentable {
             m.subviews.first?.gestureRecognizers?.contains { $0.state == .began || $0.state == .changed || $0.state == .ended } ?? false
         }
         func mapView(_ m: MKMapView, regionWillChangeAnimated animated: Bool) {
+            #if DEBUG
+            guard Self.way == "old" else { return }
+            #else
+            return
+            #endif
             guard Self.touched(m), nav.follow || nav.phase == .guide else { return }
             Task { @MainActor in self.nav.follow = false }
             back?.cancel()

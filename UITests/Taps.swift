@@ -88,4 +88,20 @@ final class Taps: XCTestCase {
         tap(app.buttons["保存"], "下の「保存」")
         XCTAssertTrue(app.buttons["Castleの名前を変える・消す"].waitForExistence(timeout: 30), "開き直すと名前が戻っている")
     }
+
+    /// 走っている間に地図を指で動かす。結果（指についてきたか・固まらなかったか）は、アプリの記録に出る
+    func testTouch() {
+        for way in ["old", "stop", "link"] {
+            app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-northUp", "YES"]
+            app.launchEnvironment = ["DEMO_TO": "35.1709,136.8815", "DEMO_GO": "1", "DEMO_TOUCH": way]
+            app.launch(); sleep(45); shot("s1-\(way)")
+            for i in 0..<3 {
+                let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.42)), b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.62))
+                a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 0.3)
+                if i == 0 { shot("s2-\(way)") }
+                sleep(16)   // 10秒で追いかけに戻る
+            }
+            shot("s3-\(way)"); app.terminate()
+        }
+    }
 }

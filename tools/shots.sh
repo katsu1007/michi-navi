@@ -49,7 +49,7 @@ taps() {
   python3 -c "import json,shutil
 for t in json.load(open('att/manifest.json')):
   for a in t['attachments']:
-    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6','a7','a8') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
+    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('s1','s2','s3','n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6','a7','a8') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
   xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | grep -E "failureText|result|passedTests"
   [ -z "$BAD" ] && echo "記録 押す試験は合格" || echo "記録 押す試験は不合格"
 }
@@ -81,6 +81,12 @@ bugs() {
 }
 if [ "$1" = fix ]; then north; bugs; taps; exit 0; fi
 if [ "$1" = own ]; then own; exit 0; fi
+# 走っている間に、指で地図を動かす
+if [ "$1" = touch ]; then
+  SP=4; (while :; do drive; command sleep 450; done) & L=$!
+  taps testTouch; kill $L; grep "指 " "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" | sed 's/^/記録 /' || echo "記録 指の記録なし"
+  ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"; exit 0
+fi
 # 地域のダウンロードと、岐阜の番地
 if [ "$1" = area ]; then
   export SIMCTL_CHILD_DEMO_AT=35.298866,137.168668,280; run; sleep 13; shot g1-kasahara
