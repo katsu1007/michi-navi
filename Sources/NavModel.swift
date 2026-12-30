@@ -58,6 +58,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var arrival: Date?
     @Published private(set) var denied = false
     @Published var follow = true
+    /// 矢印のボタンを押した回数（地図の大きさも元に戻す）
+    @Published var recenter = 0
     @Published private(set) var rough = false
     @Published private(set) var weatherHere: Weather?
     @Published private(set) var weatherThere: Weather?

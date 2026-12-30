@@ -366,7 +366,7 @@ private struct SideButtons: View {
         VStack(spacing: 10) {
             round(prefs.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", prefs.voice ? "声の案内を消す" : "声の案内を出す") { prefs.voice.toggle() }
             round(prefs.northUp ? "n.circle" : "location.north.line.fill", prefs.northUp ? "進む向きを上にする" : "北を上にする") { prefs.northUp.toggle(); nav.follow = true }
-            round(nav.follow ? "location.fill" : "location", "現在地に戻る") { nav.follow = true }
+            round(nav.follow ? "location.fill" : "location", "現在地に戻る") { nav.follow = true; nav.recenter += 1 }
         }
     }
     private func round(_ icon: String, _ label: String, _ go: @escaping () -> Void) -> some View {

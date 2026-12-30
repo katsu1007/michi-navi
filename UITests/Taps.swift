@@ -99,15 +99,17 @@ final class Taps: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: from))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: to)), withVelocity: 500, thenHoldForDuration: 0.3)
         }
-        drag(0.42, 0.62); sleep(16)
-        map.pinch(withScale: 2, velocity: 2); shot("s1-kakudai"); sleep(16)
-        map.pinch(withScale: 0.5, velocity: -2); shot("s2-shukusho"); sleep(16)
-        map.twoFingerTap(); sleep(2); shot("s3-nihon"); sleep(14)
-        map.doubleTap(); sleep(2); shot("s4-nikai"); app.terminate()
-        // 案内していない時（上に札が無いので、2本とも地図に乗る）
+        // 大きさだけ変えたら、その大きさのまま追いかけ続ける
+        map.pinch(withScale: 2, velocity: 2); sleep(5); shot("s1-kakudai")
+        map.twoFingerTap(); sleep(5); shot("s2-shukusho")
+        // ずらした時は10秒で戻る。大きさは自分で決めたまま
+        drag(0.42, 0.62); sleep(3); shot("s3-zurasu"); sleep(12); shot("s4-modoru")
+        // 矢印で、元の大きさに戻る
+        tap(app.buttons["現在地に戻る"], "「現在地に戻る」"); sleep(3); shot("s5-moto")
+        map.doubleTap(); sleep(5); shot("s6-nikai"); app.terminate()
+        // 案内していない時
         app.launchEnvironment = [:]
         app.launch(); sleep(20)
-        map.pinch(withScale: 0.5, velocity: -2); shot("s5-shukusho"); sleep(6)
-        map.pinch(withScale: 2, velocity: 2); shot("s6-kakudai"); sleep(6); app.terminate()
+        map.pinch(withScale: 2, velocity: 2); sleep(8); shot("s7-futsuu"); app.terminate()
     }
 }
