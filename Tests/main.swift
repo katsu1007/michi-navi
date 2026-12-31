@@ -80,6 +80,8 @@ do {
     }
     let y = Loud.up(x, rate: r, boost: 2.8)
     ok(Loud.rms(y) > Loud.rms(x) * 1.5 && y.count == x.count, "声が大きくなる \(Loud.rms(x)) → \(Loud.rms(y))")
+    let y5 = Loud.up(x, rate: r, boost: 5)
+    ok(Loud.rms(y5) > Loud.rms(y) * 1.12 && y5.map(abs).max()! <= 0.98, "「とても大きい」は「大きい」より大きい \(Loud.rms(y)) → \(Loud.rms(y5))")
     let top = y.map { abs($0) }, cut = top.filter { $0 >= 0.979 }.count
     ok(top.max()! <= 0.98 && cut < y.count / 200, "声が割れない \(cut)")
     ok(Loud.up(x, rate: r, boost: 1) == x && Loud.up([], rate: r, boost: 3).isEmpty && Loud.up([0, 0], rate: r, boost: 3) == [0, 0], "ふつう・空・無音はそのまま")

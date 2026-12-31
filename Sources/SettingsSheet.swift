@@ -44,6 +44,9 @@ struct SettingsSheet: View {
                     }
                     Toggle("話す間は音楽を小さくする", isOn: $prefs.duck)
                     Button("声を試す") { nav.tryVoice() }.disabled(!prefs.voice)
+                    if prefs.plainVoice {
+                        Text("この声は、アプリで大きくできませんでした。「声」で、ほかの声を選んでください。").font(.footnote).foregroundStyle(.orange)
+                    }
                     if !voices.contains(where: { $0.quality != .default || Voice.liked($0) }) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("もっと自然な声にする").font(.subheadline.weight(.semibold))

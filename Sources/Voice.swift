@@ -123,6 +123,7 @@ final class Voice: NSObject {
                 p.volume = 1
                 player = p
                 if p.play() {
+                    if prefs.plainVoice { prefs.plainVoice = false }
                     // 終わりの知らせが来なくても、次の案内を止めない
                     DispatchQueue.main.asyncAfter(deadline: .now() + p.duration + 2) { [weak self] in
                         if let self, self.turn == t, self.player === p { self.done() }
@@ -136,6 +137,7 @@ final class Voice: NSObject {
         DebugLog.add("音にできず、そのまま話す：\(s)")
         #endif
         direct = true
+        prefs.plainVoice = true
         synth.stopSpeaking(at: .immediate)
         synth.speak(utterance(s))
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in

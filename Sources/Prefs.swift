@@ -9,6 +9,8 @@ final class Prefs: ObservableObject {
     @AppStorage("voiceRate") var voiceRate = 1.0
     /// 声を何倍まで持ち上げるか
     @AppStorage("voiceBoost") var voiceBoost = 2.8
+    /// 選んだ声を大きくできず、iPhone のそのままの声で話した
+    @Published var plainVoice = false
     /// 話している間だけ、音楽を小さくする
     @AppStorage("duck") var duck = false
     @AppStorage("avoidTolls") var avoidTolls = false

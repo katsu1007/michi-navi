@@ -2,21 +2,43 @@ import Foundation
 
 /// 案内の声を、割れないように大きくする
 enum Loud {
-    /// boost＝何倍まで持ち上げるか。大きい所は天井で抑えて、小さい所を持ち上げる
+    /// boost＝設定の値（1 ふつう＝そのまま、2.8 大きい、5 とても大きい）。大きい所は天井で抑えて、小さい所を持ち上げる。
+    /// 音の天井は決まっているので、車の音に消える低い音を削り、耳に届きやすい高さ（3kHz あたり）を持ち上げてから大きくする
     static func up(_ x: [Float], rate: Double, boost: Float) -> [Float] {
-        guard let peak = x.map(abs).max(), peak > 0.0001, rate > 0 else { return x }
+        guard boost > 1, rate > 0, x.contains(where: { abs($0) > 0.0001 }) else { return x }
+        let z = clear(x, rate)
+        guard let peak = z.map(abs).max(), peak > 0.0001 else { return x }
         let k = 0.9 / peak
-        guard boost > 1 else { return x }
         // 少し先の音まで見て、大きい音が来る前に下げておく（5ミリ秒）
-        let ahead = max(1, Int(rate * 0.005)), back = Float(exp(-1 / (rate * 0.08)))
-        var out = x, env: Float = 0
-        for i in x.indices {
-            let n = min(x.count - 1, i + ahead)
-            env = max(abs(x[n] * k), env * back)
-            let v = x[i] * k * min(boost, 0.95 / max(env, 0.0001))
-            out[i] = max(-0.98, min(0.98, v))
+        let ahead = max(1, Int(rate * 0.005)), back = Float(exp(-1 / (rate * 0.04)))
+        // 天井より少し上まで押して、角を丸めて収める（とがった所だけが下がり、全体は大きくなる）
+        let much = boost > 4, push: Float = much ? 2.2 : 1.5, lift: Float = much ? 8 : 4
+        var out = z, env: Float = 0
+        for i in z.indices {
+            let n = min(z.count - 1, i + ahead)
+            env = max(abs(z[n] * k), env * back)
+            out[i] = 0.98 * tanh(z[i] * k * min(lift, 0.95 / max(env, 0.0001)) * push)
         }
         return out
+    }
+
+    /// 150Hz より下を削り、3kHz のまわりを 6dB 持ち上げる
+    private static func clear(_ x: [Float], _ rate: Double) -> [Float] {
+        func run(_ x: [Double], _ b: (Double, Double, Double), _ a: (Double, Double, Double)) -> [Double] {
+            var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+            return x.map { v in
+                let y = (b.0 * v + b.1 * x1 + b.2 * x2 - a.1 * y1 - a.2 * y2) / a.0
+                x2 = x1; x1 = v; y2 = y1; y1 = y
+                return y
+            }
+        }
+        var y = x.map(Double.init)
+        let w = 2 * Double.pi * 150 / rate, c = cos(w), q = sin(w) / (2 * 0.707)
+        y = run(y, ((1 + c) / 2, -(1 + c), (1 + c) / 2), (1 + q, -2 * c, 1 - q))
+        guard rate > 8000 else { return y.map(Float.init) }
+        let g = pow(10, 6.0 / 40), w2 = 2 * Double.pi * 3000 / rate, c2 = cos(w2), q2 = sin(w2) / (2 * 0.7)
+        y = run(y, (1 + q2 * g, -2 * c2, 1 - q2 * g), (1 + q2 / g, -2 * c2, 1 - q2 / g))
+        return y.map(Float.init)
     }
 
     static func rms(_ x: [Float]) -> Double { x.isEmpty ? 0 : (x.reduce(0.0) { $0 + Double($1 * $1) } / Double(x.count)).squareRoot() }
