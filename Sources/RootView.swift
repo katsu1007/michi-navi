@@ -236,12 +236,13 @@ private struct FreshCamera: View {
 private struct CameraAsk: ViewModifier {
     @ObservedObject var cams: CameraModel
     func body(content: Content) -> some View {
-        content.confirmationDialog(cams.picked?.own == true ? "自分で足したオービス" : "オービス", isPresented: Binding(get: { cams.picked != nil }, set: { if !$0 { cams.picked = nil } }),
+        content.confirmationDialog(cams.picked?.maybe == true ? "昔の情報のオービス" : cams.picked?.own == true ? "自分で足したオービス" : "オービス", isPresented: Binding(get: { cams.picked != nil }, set: { if !$0 { cams.picked = nil } }),
                                    titleVisibility: .visible, presenting: cams.picked) { c in
+            if c.maybe == true { Button("今もあるので、声でも知らせる") { cams.trust(c) } }
             Button("このオービスを消す", role: .destructive) { cams.remove(c) }
             Button("閉じる", role: .cancel) {}
         } message: { c in
-            Text((c.high == true ? "高速道路に付いています。" : c.high == false ? "一般の道に付いています。" : "") + (c.heading == nil ? "どちら向きに走っていても知らせます。" : "片方の向きに走っている時だけ知らせます。"))
+            Text(c.maybe == true ? "今もあるか確かめられていません。地図に出すだけで、声では知らせません。" : (c.high == true ? "高速道路に付いています。" : c.high == false ? "一般の道に付いています。" : "") + (c.heading == nil ? "どちら向きに走っていても知らせます。" : "片方の向きに走っている時だけ知らせます。"))
         }
     }
 }

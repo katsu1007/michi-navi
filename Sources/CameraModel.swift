@@ -22,7 +22,7 @@ final class CameraModel: ObservableObject {
         refresh()
     }
 
-    func load(_ r: Roads?) { data = r.map { r in (r.cameras + more).map { $0.placed(on: r) } } ?? more; refresh() }
+    func load(_ r: Roads?) { data = CameraBook.merged(r?.cameras ?? [], more).map { c in r.map { c.placed(on: $0) } ?? c }; refresh() }
 
     func add(_ c: SpeedCamera) -> Bool {
         guard book.add(c, data) else { return false }
@@ -38,6 +38,7 @@ final class CameraModel: ObservableObject {
     }
     func undo() { if let c = fresh { remove(c) } }
     func remove(_ c: SpeedCamera) { book.remove(c); fresh = nil; store() }
+    func trust(_ c: SpeedCamera) { book.trust(c, data); store() }
     func bringBack() { book.bringBack(); store() }
 
     private func store() {

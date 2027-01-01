@@ -361,6 +361,7 @@ struct RoadGuide {
             spans.first { $0.to > m.along }.flatMap { $0.from < m.along + 30 ? r.kind($0.line) == 0 : nil }
         }
         cameras = all.compactMap { c in
+            if c.maybe == true { return nil }
             // 行きと帰りで2回通る時は、向きの合う方
             let m = plan.match(c.at) { m in m.offset < 25 && c.fits(course: m.bearing, high: high(m)) ? m.offset : 1000 + m.offset }
             guard let m, m.offset < 25, c.fits(course: m.bearing, high: high(m)) else { return nil }

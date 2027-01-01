@@ -268,6 +268,29 @@ do {
         book.bringBack(); ok(book.all(base).contains(base[0]), "消した物を元に戻す")
         let typed = SpeedCamera.read(Data("[[35.1,136.9,90,1,80],[35.2,136.8,-1,0,0],[1]]".utf8))
         ok(typed.count == 2 && typed[0].heading == 90 && typed[0].high == true && typed[1].heading == nil && SpeedCamera.read(Data("x".utf8)).isEmpty, "手元で足す一覧を読む")
+        // 昔の情報だけの物
+        let old = SpeedCamera.read(Data("[[\(ono.lat),\(ono.lon),88,1,60,1]]".utf8))[0]
+        ok(old.maybe == true && east.allSatisfy { pass($0, [old]) == 0 }, "昔の情報だけの物は、声で知らせない")
+        var b2 = CameraBook(); let gray = SpeedCamera(lat: 35.2, lon: 136.9, heading: 90, high: false, maybe: true)
+        b2.trust(gray, [gray]); ok(b2.all([gray]).filter { $0.maybe == true }.isEmpty && b2.own.count == 1, "今もあると分かったら、声でも知らせる")
+        ok(CameraBook.merged(base, [SpeedCamera(lat: base[0].lat, lon: base[0].lon, high: base[0].high, maybe: true)]).count == base.count, "重なる物は手元の一覧の方を使う")
+        ok((try? JSONDecoder().decode(CameraBook.self, from: Data("{\"own\":[{\"lat\":35,\"lon\":136,\"limit\":0,\"own\":true}],\"gone\":[]}".utf8)))?.own.count == 1, "前の版で足した物も読める")
+        // 手元の一覧そのもの（無ければ飛ばす）
+        if let p = ProcessInfo.processInfo.environment["ORBIS"], let d = try? Data(contentsOf: URL(fileURLWithPath: p)) {
+            let mine = SpeedCamera.read(d), merged = CameraBook.merged(all.cameras, mine).map { $0.placed(on: all) }
+            print("一覧 \(mine.count) 合わせて \(merged.count) 声なし \(merged.filter { $0.maybe == true }.count)")
+            var far = 0
+            for c in merged where c.maybe != true {
+                let hits = all.near(c.at, within: 25).filter { (all.kind($0.line) == 0) == c.high }
+                if hits.isEmpty { far += 1; continue }
+                let hit = hits.filter { c.fits(course: $0.bearing, high: c.high) }
+                let rev = hits.filter { h in c.heading.map { angleGap($0, h.bearing) > 120 } ?? false }
+                let other = all.near(c.at, within: 25).filter { (all.kind($0.line) == 0) != c.high && all.kind($0.line) < 4 }
+                let good = hit.contains { pass($0, [c]) == 1 } && rev.allSatisfy { pass($0, [c]) == 0 } && other.allSatisfy { pass($0, [c]) == 0 }
+                if !good { ok(false, "一覧 \(c.lat),\(c.lon) 向き\(c.heading ?? -1) \(hit.map { pass($0, [c]) }) 逆\(rev.map { pass($0, [c]) }) 別の道\(other.map { pass($0, [c]) })") }
+            }
+            ok(mine.count > 200, "一覧を1つずつ走って確かめた（地図の外 \(far)）")
+        }
         let gates = TollGate.read(try! Data(contentsOf: URL(fileURLWithPath: "Resources/tolls.json")))
         ok(gates.count > 150 && gates.contains { $0.name == "一宮IC" } && !gates.contains { $0.name.isEmpty }, "料金所 \(gates.count)")
         var loose = 0

@@ -275,7 +275,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         // 前の方にあって、進む線から 40m 以内の物
         var ahead: (p: GeoPoint, d: Double)?
         let high = line.map { r.kind($0) == 0 }
-        for k in cams.list where k.fits(course: c, high: high) {
+        for k in cams.list where k.maybe != true && k.fits(course: c, high: high) {
             let d = g.distance(to: k.at), a = angleGap(c, g.bearing(to: k.at))
             guard d < 1200, a < 90, d * sin(a * .pi / 180) < 40, d < ahead?.d ?? .infinity else { continue }
             ahead = (k.at, d)
