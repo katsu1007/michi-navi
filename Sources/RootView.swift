@@ -305,9 +305,24 @@ private struct GuideCard: View {
         VStack(alignment: .leading, spacing: 0) {
             if let g = nav.guide {
                 HStack(alignment: .center, spacing: 14) {
-                    Image(systemName: g.next.kind.icon).font(.system(size: 38, weight: .bold)).frame(width: 52)
+                    if g.showJunction, let plan = nav.route?.plan,
+                       let diagram = JunctionDiagram(plan: plan, corner: g.next.along, useMap: nav.online && !nav.offlineMap,
+                                                     roads: nav.roads, current: g.snapped) {
+                        diagram
+                            .id(g.next.along)
+                            .id(nav.route?.id)
+                            .frame(width: 128, height: 90)
+                            .accessibilityHidden(true)
+                    } else {
+                        Image(systemName: g.next.kind.icon).font(.system(size: 38, weight: .bold)).frame(width: 52)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(NavText.shown(g.toNext)).font(.system(size: 34, weight: .bold)).monospacedDigit()
+                        HStack(spacing: 6) {
+                            if g.showJunction {
+                                Image(systemName: g.next.kind.icon).font(.title3.bold())
+                            }
+                            Text(NavText.shown(g.toNext)).font(.system(size: 34, weight: .bold)).monospacedDigit()
+                        }
                         Text(g.next.text).font(.title3.weight(.semibold)).lineLimit(3).minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 0)

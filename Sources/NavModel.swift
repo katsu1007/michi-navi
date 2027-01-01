@@ -247,8 +247,18 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func onRoute(_ u: GuidanceTracker.Update, _ v: Double) {
         guard let r = guideRoads, let g = roadGuide, u.snapped != nil else { lanes = nil; side = nil; limit = 0; cameraAhead = nil; return }
         let fast = v > 19.4
-        lanes = prefs.lanes ? g.lanes(u.along, reach: fast ? 800 : 350) : nil
-        side = prefs.lanes && lanes == nil ? g.side(u.along)?.left : nil
+        let candidate = g.lanes(u.along, reach: fast ? 800 : 350)
+        if prefs.lanes, let candidate, abs(candidate.at - u.next.along) <= 12,
+           candidate.kind == u.next.kind, candidate.lanes.allSatisfy({ ways in
+               !ways.isEmpty && ways.allSatisfy { ["left", "right", "through", "reverse", "sharp_left", "sharp_right",
+                                                   "slight_left", "slight_right", "merge_to_left", "merge_to_right"].contains($0) }
+           }) {
+            lanes = candidate
+        } else {
+            lanes = nil
+        }
+        let upcomingSide = g.side(u.along)
+        side = prefs.lanes && lanes == nil && upcomingSide?.at == u.next.along ? upcomingSide?.left : nil
         limit = prefs.limit ? g.limit(u.along, r) : 0
         let c = g.cameras.first { $0.at > u.along - 10 }
         warn(c.map { max(0, $0.at - u.along) }, c?.place, fast)

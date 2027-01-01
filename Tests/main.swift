@@ -360,5 +360,52 @@ do {
     ok(hit == 0 && chats > 1000 && town > 800, "ひとりごとと案内がぶつからない \(hit)/\(chats)（街なか \(town)）")
     ok((0..<30).allSatisfy { _ in (w?.chatter(4, within: 0.5)?.count ?? 0) <= 12000 }, "ひとりごとは決めた秒に収まる")
 }
+// 名古屋市内。OSM上で右折できる二つの分岐の間は約32m。
+do {
+    let points = [
+        GeoPoint(lat: 35.176069, lon: 136.929035),
+        GeoPoint(lat: 35.175598, lon: 136.928807),
+        GeoPoint(lat: 35.175104, lon: 136.928574),
+        GeoPoint(lat: 35.175002, lon: 136.928531),
+        GeoPoint(lat: 35.174660, lon: 136.928367),
+        GeoPoint(lat: 35.174480, lon: 136.928282),
+        GeoPoint(lat: 35.174192, lon: 136.928154),
+        GeoPoint(lat: 35.174121, lon: 136.928111),
+        GeoPoint(lat: 35.173863, lon: 136.927998),
+        GeoPoint(lat: 35.173763, lon: 136.927957),
+        GeoPoint(lat: 35.173589, lon: 136.927926),
+        GeoPoint(lat: 35.173495, lon: 136.927881),
+        GeoPoint(lat: 35.173158, lon: 136.927720),
+        GeoPoint(lat: 35.172930, lon: 136.927610),
+        GeoPoint(lat: 35.172804, lon: 136.927550),
+        GeoPoint(lat: 35.172731, lon: 136.927515),
+        GeoPoint(lat: 35.172660, lon: 136.927481),
+        GeoPoint(lat: 35.172773, lon: 136.927082),
+        GeoPoint(lat: 35.172777, lon: 136.927052),
+        GeoPoint(lat: 35.172838, lon: 136.926643),
+    ]
+    let plan = RoutePlan(steps: [
+        RouteStepIn(points: Array(points[...16]), text: "右折"),
+        RouteStepIn(points: Array(points[16...]), text: "目的地")
+    ])
+    let tracker = GuidanceTracker(plan: plan)
+    let corner = plan.maneuvers[0].along
+    var sawAdvance = false, sawFirst = false, sawExit = false
+    for along in stride(from: 0.0, through: corner + 25, by: 2) {
+        let update = tracker.update(plan.point(along)!, course: plan.bearing(along), speed: 8, accuracy: 5)!
+        let distance = corner - along
+        if (290...300).contains(distance) {
+            sawAdvance = !update.showJunction && update.next.kind == .right
+        }
+        if (36...56).contains(distance) {
+            sawFirst = update.showJunction && update.next.along == corner
+        }
+        if distance < -10 {
+            sawExit = !update.showJunction && update.next.kind == .arrive
+        }
+    }
+    ok(sawAdvance && sawFirst && sawExit, "近接した右折：300m・1本目前・通過後")
+}
+
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")

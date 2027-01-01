@@ -162,6 +162,7 @@ final class GuidanceTracker {
         var cue: [Cue] = []
         /// 次の案内を言い始めるまでの m（ひとりごとを言ってよいかを決める）
         var quiet = 0.0
+        var showJunction = false
         var offRoute = false
         var arrived = false
     }
@@ -221,6 +222,11 @@ final class GuidanceTracker {
             return u
         }
         if on, let (s, c) = speech(idx, d, speed) { u.speech = s; u.cue = c } else if on { u.quiet = max(0, quiet(idx, d, speed)) }
+        switch u.next.kind {
+        case .left, .right, .slightLeft, .slightRight:
+            u.showJunction = on && stages[idx] == 0
+        default: break
+        }
         return u
     }
 
