@@ -7,7 +7,7 @@ final class Voice: NSObject {
     private let prefs: Prefs
     private var queue: [(text: String, cue: [Cue])] = []
     private var pack: VoicePack?
-    private var busy = false
+    private(set) var busy = false
     /// 今の1文の番号。止めた後に遅れて届いた物を捨てる
     private var turn = 0
     private var samples: [Float] = []
@@ -92,10 +92,10 @@ final class Voice: NSObject {
     }
 
     /// 案内の合間のひとりごと。案内が来たら、途中でもやめる
-    func chatter(_ n: Int) {
-        guard prefs.voice, prefs.usePack, !busy, let p = pack, let x = p.chatter(n) else { return }
+    func chatter(_ n: Int, within: Double = .infinity) {
+        guard prefs.voice, prefs.usePack, !busy, let p = pack, let x = p.chatter(n, within: within) else { return }
         #if DEBUG
-        DebugLog.add("ひとりごと \(n)")
+        DebugLog.add("ひとりごと \(x.count / Int(p.rate))秒")
         #endif
         busy = true
         chatting = true

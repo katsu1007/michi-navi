@@ -287,23 +287,25 @@ do {
     let t = (0..<20).map { _ in w?.chatter(3) ?? [] }
     ok(t.allSatisfy { $0.count >= 300 + 9600 && $0.count <= 300 + 24000 } && Set(t.map { $0[0] }).count > 1, "ひとりごとは毎回ちがう組み合わせ")
     ok(v?.chatter(3) == nil && w?.chatter(9).map { $0.count > 500 } == true, "ひとりごとの録音が無い・足りない時")
-    // 走りながら、ひとりごとの15秒以内に案内が始まらない
-    var hit = 0, chats = 0
-    for v in [8.0, 14, 18, 25] {
-        let o = GeoPoint(lat: 35, lon: 137), c = GeoPoint(lat: 35.06, lon: 137), e = GeoPoint(lat: 35.06, lon: 137.02)
+    // 走りながら、ひとりごとの途中で案内が始まらない。街なか（角が 400m おき）でも言える
+    var hit = 0, chats = 0, town = 0
+    for (gap, v) in [(6600.0, 8.0), (6600, 14), (6600, 18), (6600, 25), (400, 8), (400, 12), (900, 14)] {
         for s in 0..<40 {
-            let g = GuidanceTracker(plan: RoutePlan(steps: [RouteStepIn(points: [o, c], text: "右方向です"), RouteStepIn(points: [c, e], text: "目的地です")]))
-            var k = ChatterClock(), last = -100.0, x = 0.0, now = 0.0
-            while x < 6600 {
-                if let u = g.update(GeoPoint(lat: 35 + x / 111_195, lon: 137), course: 0, speed: v, accuracy: 5) {
-                    if u.speech != nil { if now - last < 14 { hit += 1 } }
-                    else if k.due(now: now, every: 25 + Double(s), toNext: u.toNext, speed: v) { last = now; chats += 1 }
+            let n = Int(6600 / gap), pt = { (k: Int) in GeoPoint(lat: 35 + gap * Double((k + 1) / 2) / 111_195, lon: 137 + gap * Double(k / 2) / 91_000) }
+            let g = GuidanceTracker(plan: RoutePlan(steps: (0..<max(2, n)).map { RouteStepIn(points: [pt($0), pt($0 + 1)], text: $0 % 2 == 0 ? "右方向です" : "左方向です") }))
+            var k = ChatterClock(), end = -1.0, x = 0.0, now = 0.0
+            while x < 6500 {
+                let i = Int(x / gap), f = x / gap - Double(i), a = pt(i), b = pt(i + 1)
+                if let u = g.update(GeoPoint(lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f), course: i % 2 == 0 ? 0 : 90, speed: v, accuracy: 5) {
+                    if u.speech != nil { if now < end { hit += 1 }; end = now + 4 }
+                    else if let r = k.due(now: now, every: 25 + Double(s), quiet: u.quiet, speed: v, busy: now < end) { end = now + r; chats += 1; if gap < 1000 { town += 1 } }
                 }
                 x += v; now += 1
             }
         }
     }
-    ok(hit == 0 && chats > 200, "ひとりごとと案内がぶつからない \(hit)/\(chats)")
+    ok(hit == 0 && chats > 1000 && town > 800, "ひとりごとと案内がぶつからない \(hit)/\(chats)（街なか \(town)）")
+    ok((0..<30).allSatisfy { _ in (w?.chatter(4, within: 0.5)?.count ?? 0) <= 12000 }, "ひとりごとは決めた秒に収まる")
 }
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")

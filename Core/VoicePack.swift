@@ -37,14 +37,17 @@ struct VoicePack {
 
     func has(_ k: String) -> Bool { clips[k] != nil }
 
-    /// 案内の合間のひとりごと。毎回ちがう組み合わせで、n 個を続ける
+    /// 案内の合間のひとりごと。毎回ちがう組み合わせで、n 個まで、決めた秒に収まるだけ続ける
     static let chat = "罵"
-    func chatter(_ n: Int) -> [Float]? {
-        guard let all = clips[Self.chat], n > 0 else { return nil }
-        return all.shuffled().prefix(n).reduce(into: [Float]()) { o, p in
-            if !o.isEmpty { o += [Float](repeating: 0, count: Int(rate * Double.random(in: 0.2...0.5))) }
-            o += read(p)
+    func chatter(_ n: Int, within: Double = .infinity) -> [Float]? {
+        var o: [Float] = [], k = 0
+        for p in (clips[Self.chat] ?? []).shuffled() where k < n {
+            let gap = k == 0 ? 0 : Int(rate * Double.random(in: 0.2...0.5))
+            guard Double(o.count + gap + p.count) <= within * rate else { continue }
+            o += [Float](repeating: 0, count: gap) + read(p)
+            k += 1
         }
+        return k > 0 ? o : nil
     }
     private func read(_ p: Clip) -> [Float] {
         (p.from..<p.from + p.count).map { Float(Int16(bitPattern: UInt16(pcm[$0 * 2]) | UInt16(pcm[$0 * 2 + 1]) << 8)) / 32768 }
@@ -63,21 +66,18 @@ struct VoicePack {
     }
 }
 
-/// ひとりごとを言ってよい時を決める。案内の声とぶつけない
+/// ひとりごとを言う時を決める。案内の声とぶつけない
 struct ChatterClock {
     private var next: Double?
-    /// every＝平均の間（秒。0 なら言わない）、toNext＝次の曲がり角までの m
-    mutating func due(now: Double, every: Double, toNext: Double, speed: Double, roll: Double = .random(in: 0.5...1.5)) -> Bool {
-        guard every > 0 else { next = nil; return false }
-        guard let n = next else { next = now + every * roll; return false }
-        guard now >= n, Self.free(toNext, speed) else { return false }
+    /// every＝平均の間（秒。0 なら言わない）、quiet＝次の案内を言い始めるまでの m。言ってよければ、使ってよい秒を返す
+    mutating func due(now: Double, every: Double, quiet: Double, speed: Double, busy: Bool = false, roll: Double = .random(in: 0.5...1.5)) -> Double? {
+        guard every > 0 else { next = nil; return nil }
+        guard let n = next else { next = now + every * roll; return nil }
+        // 止まっている時も、すぐ動き出すつもりで見る。案内との間は 1.5秒 空ける
+        let room = min(quiet / max(speed, 8) - 1.5, 12)
+        guard now >= n, !busy, room >= 4 else { return nil }
         next = now + every * roll
-        return true
-    }
-    /// 15秒のうちに、次の案内を言い始めない所（声の決まりは GuidanceTracker.speech：2000・1000・500／700・300・曲がる直前）
-    static func free(_ d: Double, _ v: Double) -> Bool {
-        let run = v * 15 + 30
-        return ([2000, 1000, 700, 500, 300, max(60, v * 7)] as [Double]).allSatisfy { d <= $0 * 0.6 || d > $0 + run } && d > 250
+        return room
     }
 }
 

@@ -160,6 +160,8 @@ final class GuidanceTracker {
         var speech: String?
         /// speech と同じ中身を、録音の声で言うための印
         var cue: [Cue] = []
+        /// 次の案内を言い始めるまでの m（ひとりごとを言ってよいかを決める）
+        var quiet = 0.0
         var offRoute = false
         var arrived = false
     }
@@ -218,8 +220,18 @@ final class GuidanceTracker {
             u.offRoute = true
             return u
         }
-        if on, let (s, c) = speech(idx, d, speed) { u.speech = s; u.cue = c }
+        if on, let (s, c) = speech(idx, d, speed) { u.speech = s; u.cue = c } else if on { u.quiet = max(0, quiet(idx, d, speed)) }
         return u
+    }
+
+    /// 次に言い始める所まで、あと何 m か。決まりは speech と同じ
+    private func quiet(_ i: Int, _ d: Double, _ speed: Double) -> Double {
+        let spent = stages[i] ?? .infinity
+        if plan.maneuvers[i].kind == .arrive { return d - (spent > 300 && d > 300 ? 300 : 60) }
+        let soon = max(60, speed * 7)
+        if spent <= 0 { return 0 }   // もう曲がる直前
+        let marks: [Double] = speed > 19.4 ? [2000, 1000, 500] : [700, 300]
+        return d - (marks.first { $0 < spent && $0 < d && $0 > soon } ?? soon)
     }
 
     private func speech(_ i: Int, _ d: Double, _ speed: Double) -> (String, [Cue])? {

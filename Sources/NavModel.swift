@@ -190,7 +190,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             guide = u
             if let s = u.snapped, u.offset < 25 { p.lat = s.lat; p.lon = s.lon; p.heading = u.bearing }
             arrival = Date().addingTimeInterval(rest(u.along) * pace)
-            if let s = u.speech { voice.say(s, u.cue) } else { chatter(u.toNext, v) }
+            if let s = u.speech { voice.say(s, u.cue) } else { chatter(u.quiet, v) }
             if u.arrived {
                 puck = p
                 finish(say: "目的地付近に着きました。")
@@ -209,9 +209,9 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private var chatClock = ChatterClock()
-    private func chatter(_ toNext: Double, _ speed: Double) {
+    private func chatter(_ quiet: Double, _ speed: Double) {
         let on = prefs.voice && prefs.usePack && prefs.packChat
-        if chatClock.due(now: Date().timeIntervalSinceReferenceDate, every: on ? prefs.chatEvery : 0, toNext: toNext, speed: max(0, speed)) { voice.chatter(.random(in: 2...4)) }
+        if let s = chatClock.due(now: Date().timeIntervalSinceReferenceDate, every: on ? prefs.chatEvery : 0, quiet: quiet, speed: max(0, speed), busy: voice.busy) { voice.chatter(.random(in: 2...4), within: s) }
     }
 
     /// 行き先までの秒の目安（道ごとの速さ。道のデータが重なるまでは距離のまま）
@@ -236,7 +236,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         guide = u
         arrival = Date().addingTimeInterval(rest(u.along) * pace)
-        if let w = u.speech { voice.say(w, u.cue) } else { chatter(u.toNext, coastSpeed) }
+        if let w = u.speech { voice.say(w, u.cue) } else { chatter(u.quiet, coastSpeed) }
         onRoute(u, coastSpeed)
         puck = Puck(lat: p.lat, lon: p.lon, heading: b)
     }

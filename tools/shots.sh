@@ -96,7 +96,7 @@ fi
 if [ "$1" = koe ]; then
   # 録音の声（試しの音）で案内し、合間のひとりごとも言うか
   D="$(xcrun simctl get_app_container $ID $B data)/Documents"
-  X="-chatEvery 12"; export SIMCTL_CHILD_DEMO_PACK=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; X=""; unset SIMCTL_CHILD_DEMO_PACK; sleep 23; drive; sleep 90; shot v2-annai
+  xcrun simctl spawn $ID defaults write $B chatEvery -float 12; export SIMCTL_CHILD_DEMO_PACK=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; unset SIMCTL_CHILD_DEMO_PACK; sleep 23; drive; sleep 90; shot v2-annai
   sed 's/^/記録 録音 /' "$D/said.txt" | grep -v "録音 . 声 " || true; rm -f "$D/said.txt"
   # 声を最初から入れた形（IPA に手で足した時）でも使えるか
   cp "$D/../tmp/demo.wav" "$(xcrun simctl get_app_container $ID $B app)/koe.wav"; rm -f "$D/../Library/Application Support/koe.wav"; xcrun simctl spawn $ID defaults delete $B || true
