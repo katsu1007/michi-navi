@@ -1,0 +1,36 @@
+name: 立体案内の試作IPA
+on:
+  push:
+    branches: [prototype/junction-preview]
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[junction-ipa]')
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 地図とプロジェクトの準備
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh tools/fetch-data.sh
+          curl -fsSL --retry 3 -o x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          unzip -q x.zip -d xg
+          ./xg/xcodegen/bin/xcodegen generate
+      - name: iPhone用の試作をビルド
+        run: |
+          xcodebuild -project MichiNavi.xcodeproj -target MichiNavi -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build -quiet
+          mkdir Payload
+          cp -R build/Release-iphoneos/MichiNavi.app Payload/
+          test -z "$(find Payload -iname '*.wav' -o -iname 'orbis.json')"
+          zip -qr MichiNavi-16-preview.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: junction-preview-16
+          path: MichiNavi-16-preview.ipa
+          retention-days: 1
+          compression-level: 0
