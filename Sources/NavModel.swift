@@ -74,7 +74,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var roads: Roads?
     private(set) var mapData: MapData?
     let regions = RegionStore()
-    private var cameras: [Roads.Camera] = []
+    let cams = CameraModel()
     private var roadGuide: RoadGuide?, guideRoads: Roads?
     private var line: Int?
     private var memo = CameraMemo()
@@ -114,6 +114,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         prefs = p
         voice = Voice(p)
         super.init()
+        cams.changed = { [weak self] in self?.camerasChanged() }
         regions.changed = { [weak self] in self?.loadData() }
         loadData()
         link.$online.receive(on: DispatchQueue.main).sink { [weak self] ok in self?.linkChanged(ok) }.store(in: &bag)
@@ -134,7 +135,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         mapData = own("map").flatMap { MapData([$0] + more.map(\.map)) }
         roads = own("roads").flatMap { Roads([$0] + more.map(\.roads)) }
         search.data = mapData
-        cameras = roads?.cameras ?? []
+        cams.load(roads)
         line = nil       // 道の番号が変わるので、探し直す（案内中のルートは、引いた時のデータのまま見る）
     }
 
@@ -261,7 +262,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         limit = prefs.limit ? line.map(r.limit) ?? 0 : 0
         // 前の方にあって、進む線から 40m 以内の物
         var ahead: (p: GeoPoint, d: Double)?
-        for k in cameras {
+        let high = line.map { r.kind($0) == 0 }
+        for k in cams.list where k.fits(course: c, high: high) {
             let d = g.distance(to: k.at), a = angleGap(c, g.bearing(to: k.at))
             guard d < 1200, a < 90, d * sin(a * .pi / 180) < 40, d < ahead?.d ?? .infinity else { continue }
             ahead = (k.at, d)
@@ -283,6 +285,39 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         online = ok
         search.online = ok
         if ok { lastUpgrade = .distantPast }
+    }
+
+    // MARK: オービスを足す
+
+    /// 案内中に足した・消した時も、すぐ効くように
+    private func camerasChanged() {
+        if let p = current?.plan, let r = guideRoads { roadGuide?.watch(cams.list, p, r) }
+        objectWillChange.send()
+    }
+    /// 今走っている所に足す
+    func addCameraHere() {
+        guard let l = last, l.timestamp.timeIntervalSinceNow > -10, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 50 else { return flash("現在地がはっきりしないので、足せませんでした。") }
+        let moving = l.course >= 0 && l.speed > 1.5
+        let here = puck.map { GeoPoint(lat: $0.lat, lon: $0.lon) } ?? GeoPoint(l.coordinate)
+        var high: Bool?
+        if let r = phase == .guide ? guideRoads : roads {
+            let d = phase == .guide ? guide.flatMap { u in roadGuide?.spans.first { $0.to > u.along }?.line } : line
+            high = d.map { r.kind($0) == 0 }
+        }
+        put(SpeedCamera(lat: here.lat, lon: here.lon, heading: moving ? l.course : nil, high: high))
+    }
+    /// 地図で選んだ所の近くに、高速道路と下の道の両方があるか（どちらに付いているか聞くため）
+    func roadKinds(near p: Place) -> Set<Bool> {
+        Set((roads?.near(GeoPoint(lat: p.lat, lon: p.lon), within: 40) ?? []).map { roads?.kind($0.line) == 0 })
+    }
+    func addCamera(at p: Place, high: Bool?) {
+        let g = GeoPoint(lat: p.lat, lon: p.lon), h = roads?.near(g, within: 40).first { high == nil || (roads?.kind($0.line) == 0) == high }
+        let q = h?.point ?? g
+        put(SpeedCamera(lat: q.lat, lon: q.lon, axis: h?.bearing, high: high ?? h.map { roads?.kind($0.line) == 0 }))
+        cancel()
+    }
+    private func put(_ c: SpeedCamera) {
+        if cams.add(c) { UINotificationFeedbackGenerator().notificationOccurred(.success) } else { flash("ここのオービスは、もう入っています。") }
     }
 
     // MARK: 行き先とルート
@@ -427,14 +462,15 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         lanes = nil
         side = nil
         guard let data = roads else { return }
-        let id = r.id, plan = r.plan
+        let id = r.id, plan = r.plan, list = cams.list
         Task.detached(priority: .userInitiated) {
-            let g = RoadGuide(plan, data)
+            let g = RoadGuide(plan, data, cameras: list)
             await MainActor.run {
                 guard self.current?.id == id else { return }
                 // 着く時刻は今のまま、減り方だけを道ごとの速さに替える
                 let at = self.guide?.along ?? 0, old = self.rest(at), new = g.seconds(from: at)
                 if new > 1 { self.pace *= old / new; self.roadGuide = g; self.guideRoads = data }
+                if self.cams.list != list { self.camerasChanged() }   // 調べている間に足した・消した
                 self.tracker?.sides = g.sides
             }
         }

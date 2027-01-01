@@ -31,6 +31,9 @@ final class Prefs: ObservableObject {
     @AppStorage("lanes") var lanes = true
     @AppStorage("limit") var limit = true
     @AppStorage("camera") var camera = true
+    /// オービスと料金所の印を地図に出す
+    @AppStorage("showCams") var showCams = true
+    @AppStorage("showTolls") var showTolls = true
     /// 自前の地図をいつも使う（切ってある時は、電波が無い時だけ）
     @AppStorage("ownMap") var ownMap = false
     @AppStorage("look") var look = "auto"

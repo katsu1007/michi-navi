@@ -86,6 +86,31 @@ final class SavedAnnotation: NSObject, MKAnnotation {
     var title: String? { saved.place.name }
     init(_ s: SavedPlace) { saved = s }
 }
+final class CameraAnnotation: NSObject, MKAnnotation {
+    let camera: SpeedCamera
+    var coordinate: CLLocationCoordinate2D { camera.at.coordinate }
+    init(_ c: SpeedCamera) { camera = c }
+    static let image = badge("camera.fill", UIColor(red: 0.86, green: 0.16, blue: 0.12, alpha: 1), 30)
+}
+final class TollAnnotation: NSObject, MKAnnotation {
+    let gate: TollGate
+    var coordinate: CLLocationCoordinate2D { gate.at.coordinate }
+    var title: String? { gate.name }
+    init(_ g: TollGate) { gate = g }
+    static let image = badge("yensign", UIColor(red: 0.10, green: 0.50, blue: 0.28, alpha: 1), 24)
+}
+/// 白いふちの丸い印
+private func badge(_ icon: String, _ color: UIColor, _ size: CGFloat) -> UIImage {
+    UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
+        let r = CGRect(x: 0, y: 0, width: size, height: size)
+        UIColor.white.setFill(); UIBezierPath(ovalIn: r).fill()
+        color.setFill(); UIBezierPath(ovalIn: r.insetBy(dx: 2, dy: 2)).fill()
+        guard let g = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.42, weight: .bold))?.withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
+        g.draw(at: CGPoint(x: (size - g.size.width) / 2, y: (size - g.size.height) / 2))
+    }
+}
+/// オービスが撮っている向きの扇
+final class CameraFan: MKPolygon {}
 final class RouteLine: MKPolyline { var main = true; var casing = false }
 
 struct MapView: UIViewRepresentable {
@@ -153,6 +178,7 @@ struct MapView: UIViewRepresentable {
             ownSync(m)
             lookSync(m)
             savedSync(m)
+            spotsSync(m)
             pinsSync(m, results, insets)
             linesSync(m, insets)
             puckSync(m)
@@ -235,6 +261,37 @@ struct MapView: UIViewRepresentable {
             m.addAnnotations(savedPins)
         }
 
+        private var camPins: [CameraAnnotation] = [], camFans: [CameraFan] = [], tollPins: [TollAnnotation] = []
+        private var fansOwn = false
+        /// オービスと料金所の印。引いて見ている時は、地図が埋まるので出さない
+        private func spotsSync(_ m: MKMapView) {
+            let far = m.camera.centerCoordinateDistance, p = nav.prefs, own = ownMap != nil
+            let want = p.showCams && far < 60_000 ? nav.cams.list : []
+            if want != camPins.map(\.camera) || own != fansOwn {
+                fansOwn = own
+                m.removeAnnotations(camPins); m.removeOverlays(camFans)
+                camPins = want.map(CameraAnnotation.init)
+                camFans = want.compactMap { c in
+                    // 走ってくる車の方を向く
+                    guard let h = c.heading else { return nil }
+                    let o = MKMapPoint(c.at.coordinate), k = MKMapPointsPerMeterAtLatitude(c.lat) * 70
+                    let arc = stride(from: -24.0, through: 24, by: 6).map { d -> MKMapPoint in
+                        let a = (h + 180 + d) * .pi / 180
+                        return MKMapPoint(x: o.x + sin(a) * k, y: o.y - cos(a) * k)
+                    }
+                    return CameraFan(points: [o] + arc, count: arc.count + 1)
+                }
+                m.addAnnotations(camPins)
+                m.addOverlays(camFans, level: own ? .aboveLabels : .aboveRoads)
+            }
+            let gates = p.showTolls && far < 12_000
+            if gates == tollPins.isEmpty, !nav.cams.tolls.isEmpty {
+                m.removeAnnotations(tollPins)
+                tollPins = gates ? nav.cams.tolls.map(TollAnnotation.init) : []
+                m.addAnnotations(tollPins)
+            }
+        }
+
         private var numbersOn = false
         private var numbersPhase = NavModel.Phase.browse
 
@@ -267,7 +324,7 @@ struct MapView: UIViewRepresentable {
         func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) {
             // 車を追いかけて少しずつ動かしている間は、1コマごとには出し直さない（位置が来るたびに1回）
             guard link == nil || fingers || !nav.follow else { return }
-            numbersSync(m); namesSync(m)
+            numbersSync(m); namesSync(m); spotsSync(m)
         }
 
         // MARK: 追いかける動き
@@ -528,6 +585,11 @@ struct MapView: UIViewRepresentable {
         }
 
         func mapView(_ m: MKMapView, didSelect v: MKAnnotationView) {
+            if let c = v.annotation as? CameraAnnotation {
+                m.deselectAnnotation(c, animated: false)
+                Task { @MainActor in self.nav.cams.picked = c.camera }
+                return
+            }
             if nav.phase == .browse, let s = v.annotation as? SavedAnnotation {
                 m.deselectAnnotation(s, animated: false)
                 Task { @MainActor in self.nav.show(s.saved.place) }
@@ -545,6 +607,23 @@ struct MapView: UIViewRepresentable {
                 v.zPriority = .max
                 v.isEnabled = false
                 v.accessibilityLabel = "現在地"
+                return v
+            }
+            if let c = a as? CameraAnnotation {
+                let v = m.dequeueReusableAnnotationView(withIdentifier: "camera") ?? MKAnnotationView(annotation: a, reuseIdentifier: "camera")
+                v.annotation = a
+                v.image = CameraAnnotation.image
+                v.displayPriority = .required
+                v.accessibilityLabel = c.camera.own ? "自分で足したオービス" : "オービス"
+                return v
+            }
+            if let t = a as? TollAnnotation {
+                let v = m.dequeueReusableAnnotationView(withIdentifier: "toll") ?? MKAnnotationView(annotation: a, reuseIdentifier: "toll")
+                v.annotation = a
+                v.image = TollAnnotation.image
+                v.canShowCallout = true
+                v.displayPriority = .defaultHigh
+                v.accessibilityLabel = t.gate.name
                 return v
             }
             if let s = a as? SavedAnnotation {
@@ -574,6 +653,13 @@ struct MapView: UIViewRepresentable {
 
         func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {
             if let f = o as? OfflineOverlay { return MKTileOverlayRenderer(tileOverlay: f) }
+            if let f = o as? CameraFan {
+                let r = MKPolygonRenderer(polygon: f)
+                r.fillColor = UIColor.systemRed.withAlphaComponent(0.28)
+                r.strokeColor = UIColor.systemRed.withAlphaComponent(0.8)
+                r.lineWidth = 1.5
+                return r
+            }
             guard let l = o as? RouteLine else { return MKOverlayRenderer(overlay: o) }
             let r = MKPolylineRenderer(polyline: l)
             r.lineCap = .round

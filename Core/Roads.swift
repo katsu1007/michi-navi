@@ -214,12 +214,11 @@ final class Roads: @unchecked Sendable {
 
     // MARK: オービス
 
-    struct Camera: Equatable { var at: GeoPoint; var limit: Int }
-    var cameras: [Camera] {
+    var cameras: [SpeedCamera] {
         parts.flatMap { q in
             (0..<q.cams).map { i in
                 let o = q.oCam + i * 12
-                return Camera(at: GeoPoint(lat: Double(q.i32(o)) / 1e6, lon: Double(q.i32(o + 4)) / 1e6), limit: q.u16(o + 10))
+                return SpeedCamera(lat: Double(q.i32(o)) / 1e6, lon: Double(q.i32(o + 4)) / 1e6, limit: q.u16(o + 10))
             }
         }
     }
@@ -265,7 +264,7 @@ struct RoadGuide {
     struct Side: Equatable { var at: Double; var left: Bool; var fast: Bool }
     private(set) var sides: [Side] = []
 
-    init(_ plan: RoutePlan, _ r: Roads) {
+    init(_ plan: RoutePlan, _ r: Roads, cameras all: [SpeedCamera]? = nil) {
         spans = Self.trace(plan, r)
         for (i, s) in spans.enumerated() {
             let l = r.lanes(s.line)
@@ -296,10 +295,7 @@ struct RoadGuide {
             guard !plan.maneuvers.contains(where: { $0.along < m.along - 1 && $0.along > m.along - 150 }) else { continue }
             sides.append(Side(at: m.along, left: left, fast: before.contains { r.kind($0.line) == 0 }))
         }
-        for c in r.cameras {
-            if let m = plan.match(c.at), m.offset < 25 { cameras.append(Watch(at: m.along, limit: c.limit, place: c.at)) }
-        }
-        cameras.sort { $0.at < $1.at }
+        watch(all ?? r.cameras.map { $0.placed(on: r) }, plan, r)
         // 道ごとの速さで、行き先までの秒を足しておく
         var t = 0.0, at = 0.0
         ride = [(0, 0)]
@@ -358,6 +354,20 @@ struct RoadGuide {
     }
 
     /// 線を 12m ごとに見て、近くて向きの合う道をつなぐ（全体で一番自然なつながりを選ぶ）
+    /// ルートの上にあって、走る道と向きが合うオービス
+    mutating func watch(_ all: [SpeedCamera], _ plan: RoutePlan, _ r: Roads) {
+        let spans = spans
+        func high(_ m: RoutePlan.Match) -> Bool? {
+            spans.first { $0.to > m.along }.flatMap { $0.from < m.along + 30 ? r.kind($0.line) == 0 : nil }
+        }
+        cameras = all.compactMap { c in
+            // 行きと帰りで2回通る時は、向きの合う方
+            let m = plan.match(c.at) { m in m.offset < 25 && c.fits(course: m.bearing, high: high(m)) ? m.offset : 1000 + m.offset }
+            guard let m, m.offset < 25, c.fits(course: m.bearing, high: high(m)) else { return nil }
+            return Watch(at: m.along, limit: c.limit, place: c.at)
+        }.sorted { $0.at < $1.at }
+    }
+
     static func trace(_ plan: RoutePlan, _ r: Roads) -> [Span] {
         struct Node { var hit: Roads.Hit; var cost: Double; var from: Int }
         let cache = Roads.Shapes()

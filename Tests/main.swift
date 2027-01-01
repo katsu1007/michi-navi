@@ -238,6 +238,36 @@ do {
        let one = Roads(a), let all = Roads([a, g, m]), let maps = MapData([am, gm, mm]), let own = MapData(am) {
         ok(Roads([a, Data("x".utf8)]) == nil && all.edges > one.edges, "道 \(one.edges) → \(all.edges)")
         ok(all.cameras.count == one.cameras.count && one.cameras.count >= 10, "オービスは初めから全部入っている \(one.cameras.count)")
+        // 固定式オービス：高架の上と下・反対向き・自分で足す・消す
+        let base = all.cameras.map { $0.placed(on: all) }
+        ok(base.filter { $0.high != nil && $0.axis != nil }.count == base.count, "どのオービスも、付いている道が分かる \(base.map { ($0.high == true ? "高" : "下") + String(Int($0.axis ?? -1)) })")
+        var book = CameraBook()
+        let list = book.all(base), ono = CameraBook.known[0]
+        ok(list.count == base.count + 1, "確かめた所も入っている")
+        let up = all.near(ono.at, within: 25).filter { all.kind($0.line) == 0 }, down = all.near(ono.at, within: 25).filter { all.kind($0.line) != 0 }
+        ok(!up.isEmpty && !down.isEmpty, "上の高速と下の道の両方がある所 \(up.count)・\(down.count)")
+        func pass(_ h: Roads.Hit, _ cams: [SpeedCamera]) -> Int {
+            // その道を前後へたどったルート
+            var ds = [h.line]
+            for _ in 0..<12 { if let n = all.outRange(all.end(ds.last!)).map({ all.out($0) }).filter({ $0 != ds.last! ^ 1 && (all.kind($0) == 0) == (all.kind(h.line) == 0) }).min(by: { angleGap(all.shape($0)[0].bearing(to: all.shape($0)[1]), h.bearing) < angleGap(all.shape($1)[0].bearing(to: all.shape($1)[1]), h.bearing) }) { ds.append(n) } }
+            var pts: [GeoPoint] = []; for d in ds { pts += pts.isEmpty ? all.shape(d) : Array(all.shape(d).dropFirst()) }
+            return RoadGuide(RoutePlan(steps: [RouteStepIn(points: pts, text: "")]), all, cameras: cams).cameras.count
+        }
+        let east = up.filter { angleGap($0.bearing, 88) < 30 }, west = up.filter { angleGap($0.bearing, 268) < 30 }
+        ok(!east.isEmpty && east.allSatisfy { pass($0, [ono]) == 1 }, "上の高速を東へ走る時は知らせる")
+        ok(!west.isEmpty && west.allSatisfy { pass($0, [ono]) == 0 }, "西へ走る時は知らせない")
+        ok(down.allSatisfy { pass($0, [ono]) == 0 }, "下の道では知らせない \(down.count)")
+        let here = SpeedCamera(lat: 35.2, lon: 136.9, heading: 90, high: false)
+        ok(book.add(here, base) && !book.add(here, base) && book.all(base).count == list.count + 1, "自分で足す。同じ所は2回足せない")
+        var back = here; back.heading = 270
+        ok(book.add(back, base) && book.all(base).count == list.count + 2, "反対向きは別の物")
+        ok(!book.add(SpeedCamera(lat: ono.lat, lon: ono.lon, heading: 85, high: true), base), "初めからある所には足さない")
+        let saved = try! JSONDecoder().decode(CameraBook.self, from: JSONEncoder().encode(book)); ok(saved == book, "しまって戻しても同じ")
+        book.remove(book.all(base).last!); ok(book.own.count == 1 && book.own[0].heading == 90, "足した物を消す")
+        book.remove(base[0]); ok(book.all(base).count == list.count && !book.all(base).contains(base[0]), "初めからある物も消せる")
+        book.bringBack(); ok(book.all(base).contains(base[0]), "消した物を元に戻す")
+        let gates = TollGate.read(try! Data(contentsOf: URL(fileURLWithPath: "Resources/tolls.json")))
+        ok(gates.count > 150 && gates.contains { $0.name == "一宮IC" } && !gates.contains { $0.name.isEmpty }, "料金所 \(gates.count)")
         var loose = 0
         for i in stride(from: 0, to: all.edges, by: 499) {
             if all.shape(i << 1).last != all.at(all.end(i << 1)) { loose += 1 }

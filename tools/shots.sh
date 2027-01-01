@@ -49,7 +49,7 @@ taps() {
   python3 -c "import json,shutil
 for t in json.load(open('att/manifest.json')):
   for a in t['attachments']:
-    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('s1','s2','s3','s4','s5','s6','s7','n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6','a7','a8') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
+    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('s1','s2','s3','s4','s5','s6','s7','n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6','a7','a8','c1','c2','c3','c4') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
   xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | grep -E "failureText|result|passedTests"
   [ -z "$BAD" ] && echo "記録 押す試験は合格" || echo "記録 押す試験は不合格"
 }
@@ -81,6 +81,21 @@ bugs() {
 }
 if [ "$1" = fix ]; then north; bugs; taps; exit 0; fi
 if [ "$1" = own ]; then own; exit 0; fi
+# オービスと料金所の印。高架の上と下で、知らせ方が変わるか
+if [ "$1" = orbis ]; then
+  D="$(xcrun simctl get_app_container $ID $B data)/Documents"
+  export SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d1-orbis
+  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d2-jibun
+  export SIMCTL_CHILD_DEMO_AT=35.2715,136.8300,5000; run; sleep 13; shot d3-ryokin
+  hear() { echo "記録 $1 $(grep オービス "$D/said.txt" | grep -vcE "^. (音 |音にできず)")"; rm -f "$D/said.txt"; }
+  xcrun simctl location $ID set 35.224688,136.95676; rm -f "$D/said.txt"; run; sleep 10
+  xcrun simctl location $ID start --speed=22 --interval=1 35.224688,136.95676 35.224687,136.957879 35.224718,136.96075 35.224755,136.963333 35.22478,136.964528 35.224789,136.965716; sleep 24; shot d4-ue; sleep 16; hear "上を東へ（1が正しい）"
+  xcrun simctl location $ID set 35.224837,136.966424; run; sleep 10
+  xcrun simctl location $ID start --speed=15 --interval=1 35.224837,136.966424 35.224871,136.965785 35.224856,136.964686 35.22484,136.963699 35.224814,136.962142 35.224776,136.959882; sleep 44; hear "下を西へ（0が正しい）"
+  xcrun simctl location $ID set 35.2510,136.8130
+  taps testCamera
+  ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "記録 落ちた記録なし"; exit 0
+fi
 # 走っている間に、指で地図を動かす
 if [ "$1" = touch ]; then
   SP=4; (while :; do drive; command sleep 450; done) & L=$!

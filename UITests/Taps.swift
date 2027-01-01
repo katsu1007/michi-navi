@@ -89,6 +89,41 @@ final class Taps: XCTestCase {
         XCTAssertTrue(app.buttons["Castleの名前を変える・消す"].waitForExistence(timeout: 30), "開き直すと名前が戻っている")
     }
 
+    /// オービスを、ボタンと長押しで足して、取り消し・印から消す
+    func testCamera() {
+        continueAfterFailure = false
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launch(); sleep(15)
+        let add = app.buttons["ここにオービスを足す"], done = app.staticTexts["ここにオービスを足しました"]
+        func mine() -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == '自分で足したオービス'")).firstMatch }
+        tap(add, "カメラのボタン")
+        XCTAssertTrue(done.waitForExistence(timeout: 6), "足した知らせが出ない"); shot("c1-tasu")
+        app.buttons["取り消す"].tap(); sleep(2)
+        XCTAssertFalse(mine().exists, "取り消しても残っている")
+        tap(add, "カメラのボタン"); sleep(12)
+        tap(add, "カメラのボタン")
+        XCTAssertTrue(app.staticTexts["ここのオービスは、もう入っています。"].waitForExistence(timeout: 6), "2回足せてしまう")
+        // 開き直しても残る。地図の印から消す
+        app.terminate()
+        app.launchEnvironment["DEMO_AT"] = "35.2510,136.8130,900"
+        app.launch(); sleep(12)
+        XCTAssertTrue(mine().exists, "開き直すと消えている")
+        tap(mine(), "自分で足した印"); sleep(2); shot("c2-kesu")
+        tap(app.buttons["このオービスを消す"], "「このオービスを消す」"); sleep(3)
+        XCTAssertFalse(mine().exists, "消しても残っている")
+        // 地図を長く押して足す
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)).press(forDuration: 1.2)
+        tap(add, "場所の札の「ここにオービスを足す」"); sleep(2); shot("c3-nagaoshi")
+        XCTAssertTrue(done.exists, "長押しから足せない")
+        // 上に高速がある所では、どちらの道か聞く
+        app.terminate()
+        app.launchEnvironment["DEMO_AT"] = "35.2248,136.9600,220"
+        app.launch(); sleep(12)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
+        tap(add, "場所の札の「ここにオービスを足す」"); sleep(2); shot("c4-dochira")
+        XCTAssertTrue(app.buttons["下の道"].exists, "どちらの道か聞かない")
+    }
+
     /// 走っている間に地図を指で動かす。結果（指についてきたか・固まらなかったか）は、アプリの記録に出る
     func testTouch() {
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP", "-northUp", "YES"]

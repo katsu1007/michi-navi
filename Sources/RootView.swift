@@ -49,6 +49,7 @@ struct RootView: View {
                     if nav.guessing { Notice("現在地が届いていません。さっきの速さで進めています。") }
                     if nav.outside { Notice("ここの地図は、スマホに入っていません。岐阜県と三重県は、電波のある所で、設定の「オフラインの地図」から入れられます。") }
                     if let d = nav.cameraAhead { Notice("オービスの情報があります　\(NavText.shown(d))") }
+                    FreshCamera(cams: nav.cams)
                     if let n = nav.notice, nav.phase == .browse || nav.phase == .guide {
                         Notice(n)
                     }
@@ -82,6 +83,7 @@ struct RootView: View {
         .sheet(isPresented: $keeping) { SavedSheet() }
         .sheet(isPresented: $history) { HistorySheet { searching = true } }
         .onChange(of: nav.phase) { _, p in if p == .place { meter = false } }
+        .modifier(CameraAsk(cams: nav.cams))
         .preferredColorScheme(prefs.scheme)
         .onChange(of: prefs.voice) { nav.hush() }
         .onChange(of: prefs.avoidTolls) { nav.rulesChanged() }
@@ -152,6 +154,36 @@ private struct Notice: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// 足したばかりのオービス。間違えて押した時に取り消せる
+private struct FreshCamera: View {
+    @ObservedObject var cams: CameraModel
+    var body: some View {
+        if cams.fresh != nil {
+            HStack {
+                Text("ここにオービスを足しました").font(.subheadline.weight(.medium))
+                Spacer()
+                Button("取り消す") { cams.undo() }.font(.headline).buttonStyle(.bordered)
+            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+}
+
+/// 地図のオービスの印を押した時
+private struct CameraAsk: ViewModifier {
+    @ObservedObject var cams: CameraModel
+    func body(content: Content) -> some View {
+        content.confirmationDialog(cams.picked?.own == true ? "自分で足したオービス" : "オービス", isPresented: Binding(get: { cams.picked != nil }, set: { if !$0 { cams.picked = nil } }),
+                                   titleVisibility: .visible, presenting: cams.picked) { c in
+            Button("このオービスを消す", role: .destructive) { cams.remove(c) }
+            Button("閉じる", role: .cancel) {}
+        } message: { c in
+            Text((c.high == true ? "高速道路に付いています。" : c.high == false ? "一般の道に付いています。" : "") + (c.heading == nil ? "どちら向きに走っていても知らせます。" : "片方の向きに走っている時だけ知らせます。"))
+        }
     }
 }
 
@@ -364,6 +396,7 @@ private struct SideButtons: View {
     @EnvironmentObject var prefs: Prefs
     var body: some View {
         VStack(spacing: 10) {
+            round("camera.fill", "ここにオービスを足す") { nav.addCameraHere() }
             round(prefs.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", prefs.voice ? "声の案内を消す" : "声の案内を出す") { prefs.voice.toggle() }
             round(prefs.northUp ? "n.circle" : "location.north.line.fill", prefs.northUp ? "進む向きを上にする" : "北を上にする") { prefs.northUp.toggle(); nav.follow = true }
             round(nav.follow ? "location.fill" : "location", "現在地に戻る") { nav.follow = true; nav.recenter += 1 }
@@ -562,6 +595,7 @@ private struct PlacePanel: View {
     @EnvironmentObject var nav: NavModel
     @EnvironmentObject var saved: SavedModel
     @Environment(\.openURL) private var openURL
+    @State private var which = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -596,6 +630,14 @@ private struct PlacePanel: View {
                 Spacer()
                 if let t = nav.target { SaveButton(place: t) }
             }
+            Button {
+                let k = nav.target.map(nav.roadKinds) ?? []
+                if k.count > 1 { which = true } else if let t = nav.target { nav.addCamera(at: t, high: nil) }
+            } label: { Label("ここにオービスを足す", systemImage: "camera.fill").frame(height: 36) }
+                .confirmationDialog("どちらの道に付いていますか", isPresented: $which, titleVisibility: .visible) {
+                    Button("高速道路") { if let t = nav.target { nav.addCamera(at: t, high: true) } }
+                    Button("下の道") { if let t = nav.target { nav.addCamera(at: t, high: false) } }
+                }
         }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
