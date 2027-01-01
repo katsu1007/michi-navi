@@ -452,5 +452,34 @@ do {
     }
 }
 
+// ホームインジケータやノッチを除いた表示範囲。昼夜で寸法は共通。
+for (width,height) in [(320,548), (375,647), (393,759), (430,839),
+                       (568,320), (667,375), (724,354), (734,372), (814,409)] {
+    let safe = CGRect(x: 0, y: 0, width: width, height: height)
+    let layout = DriveLayout(safe.size)
+    let frames = [layout.turn, layout.details, layout.arrival, layout.tools,
+                  layout.menu, layout.speed, layout.weather]
+    ok(frames.allSatisfy { safe.contains($0) }, "走行画面の端 \(width)×\(height)")
+    for i in frames.indices {
+        for j in frames.indices where j > i && frames[i].intersects(frames[j]) {
+            ok(false, "走行画面の重なり \(width)×\(height) \(i),\(j)")
+        }
+    }
+    ok(layout.menu.width / 5 >= 44 && layout.tools.height >= 196, "操作領域 \(width)×\(height)")
+    // 地図の余白を除いた中央と、前方を表示するための下寄りの位置を確認。
+    let viewport = CGRect(x: layout.mapLeft, y: layout.mapTop,
+                          width: safe.width - layout.mapLeft - 8,
+                          height: safe.height - layout.mapTop - layout.mapBottom)
+    for fraction in [0.5, 0.64] {
+        let car = CGRect(x: viewport.midX - 20, y: viewport.minY + viewport.height * fraction - 20,
+                         width: 40, height: 40)
+        ok(!frames.contains { $0.intersects(car) }, "自車の表示余地 \(width)×\(height) \(fraction)")
+    }
+    if let export = ProcessInfo.processInfo.environment["JUNCTION_FRAMES"] {
+        let bytes = try! JSONEncoder().encode(frames)
+        try! bytes.write(to: URL(fileURLWithPath: export + "/layout-\(width).json"))
+    }
+}
+
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")

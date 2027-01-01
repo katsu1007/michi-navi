@@ -29,54 +29,26 @@ struct RootView: View {
     @State private var meter = false
     @State private var topH: CGFloat = 0
     @State private var bottomH: CGFloat = 0
+    @State private var guideLeft: CGFloat = 8
 
     var body: some View {
         ZStack {
             MapView(nav: nav, search: search, prefs: prefs, saved: saved, insets: UIEdgeInsets(
                 // 案内中は、お知らせや車線が増えても車の場所を変えない（下の枠に隠れるため）
-                top: nav.phase == .guide ? min(topH, 130) : topH, left: 8, bottom: bottomH, right: 8))
+                top: nav.phase == .guide ? min(topH, 130) : topH,
+                left: nav.phase == .guide && !meter ? guideLeft : 8, bottom: bottomH, right: 8))
                 .ignoresSafeArea()
             if meter, nav.phase == .browse || nav.phase == .guide { MeterView() }
-            VStack(spacing: 8) {
-                VStack(spacing: 8) {
-                    if nav.phase == .guide { GuideCard() }
-                    if nav.denied {
-                        Notice("現在地を使えません。設定アプリで、位置情報を許可してください。")
-                    } else if nav.rough {
-                        Notice("だいたいの場所しか届いていません。設定アプリで、このアプリ（LiveContainer で使う時は LiveContainer）の「位置情報」を開き、「正確な位置情報」をオンにしてください。")
-                    }
-                    if !nav.online { Notice("電波がありません。スマホの中の地図で案内します。") }
-                    if nav.guessing { Notice("現在地が届いていません。さっきの速さで進めています。") }
-                    if nav.outside { Notice("ここの地図は、スマホに入っていません。岐阜県と三重県は、電波のある所で、設定の「オフラインの地図」から入れられます。") }
-                    if let d = nav.cameraAhead { Notice("オービスの情報があります　\(NavText.shown(d))") }
-                    FreshCamera(cams: nav.cams)
-                    if let n = nav.notice, nav.phase == .browse || nav.phase == .guide {
-                        Notice(n)
-                    }
+            if nav.phase == .guide && !meter {
+                GeometryReader { proxy in
+                    let layout = DriveLayout(proxy.size)
+                    drive(layout)
+                        .onAppear { applyMargins(layout) }
+                        .onChange(of: proxy.size) { _, size in applyMargins(DriveLayout(size)) }
                 }
-                .background(HeightReader(value: $topH))
-                if nav.phase == .browse || nav.phase == .guide { HStack { Spacer(); WeatherChip() } }
-                Spacer(minLength: 0)
-                HStack(alignment: .bottom) {
-                    if !meter, nav.phase == .browse || nav.phase == .guide { SpeedView().padding(.bottom, 24) }   // 下に Apple の印と法律の字が出る
-                    Spacer()
-                    if !meter, nav.phase == .browse || nav.phase == .guide { SideButtons() }
-                }
-                VStack(spacing: 8) {
-                    switch nav.phase {
-                    case .browse: BrowseBar(searching: $searching)
-                    case .place: PlacePanel()
-                    case .choose: ChoosePanel()
-                    case .guide: GuideBar()
-                    }
-                    if nav.phase == .browse || nav.phase == .guide {
-                        MenuBar(meter: $meter, keep: { keeping = true }, history: { history = true }, setting: { setting = true })
-                    }
-                }
-                .background(HeightReader(value: $bottomH))
+            } else {
+                standardControls
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
         .sheet(isPresented: $searching) { SearchSheet() }
         .sheet(isPresented: $setting) { SettingsSheet() }
@@ -91,6 +63,86 @@ struct RootView: View {
         #if DEBUG
         .task { await demo() }
         #endif
+    }
+
+    private func applyMargins(_ layout: DriveLayout) {
+        topH = layout.mapTop
+        bottomH = layout.mapBottom
+        guideLeft = layout.mapLeft
+    }
+
+    private var standardControls: some View {
+        VStack(spacing: 8) {
+            VStack(spacing: 8) {
+                if nav.phase == .guide { GuideCard(); GuideDetails() }
+                mapNotices
+            }
+            .background(HeightReader(value: $topH))
+            if nav.phase == .browse || nav.phase == .guide { HStack { Spacer(); WeatherChip() } }
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom) {
+                if !meter, nav.phase == .browse || nav.phase == .guide { SpeedView().padding(.bottom, 24) }   // 下に Apple の印と法律の字が出る
+                Spacer()
+                if !meter, nav.phase == .browse || nav.phase == .guide { SideButtons() }
+            }
+            VStack(spacing: 8) {
+                switch nav.phase {
+                case .browse: BrowseBar(searching: $searching)
+                case .place: PlacePanel()
+                case .choose: ChoosePanel()
+                case .guide: GuideBar()
+                }
+                if nav.phase == .browse || nav.phase == .guide {
+                    MenuBar(meter: $meter, keep: { keeping = true }, history: { history = true }, setting: { setting = true })
+                }
+            }
+            .background(HeightReader(value: $bottomH))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var mapNotices: some View {
+        if nav.denied {
+            Notice("現在地を使えません。設定アプリで、位置情報を許可してください。")
+        } else if nav.rough {
+            Notice("だいたいの場所しか届いていません。設定アプリで、このアプリ（LiveContainer で使う時は LiveContainer）の「位置情報」を開き、「正確な位置情報」をオンにしてください。")
+        }
+        if !nav.online { Notice("電波がありません。スマホの中の地図で案内します。") }
+        if nav.guessing { Notice("現在地が届いていません。さっきの速さで進めています。") }
+        if nav.outside { Notice("ここの地図は、スマホに入っていません。岐阜県と三重県は、電波のある所で、設定の「オフラインの地図」から入れられます。") }
+        if let d = nav.cameraAhead { Notice("オービスの情報があります　\(NavText.shown(d))") }
+        FreshCamera(cams: nav.cams)
+        if let n = nav.notice, nav.phase == .browse || nav.phase == .guide {
+            Notice(n)
+        }
+    }
+
+    private func drive(_ layout: DriveLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            GuideCard(previewWidth: layout.previewWidth)
+                .driveFrame(layout.turn)
+            ViewThatFits(in: .vertical) {
+                driveDetails.fixedSize(horizontal: false, vertical: true)
+                ScrollView { driveDetails }.scrollBounceBehavior(.basedOnSize)
+            }
+            .driveFrame(layout.details)
+            WeatherChip(compact: true).driveFrame(layout.weather, alignment: .topLeading)
+            SpeedView(compact: true).driveFrame(layout.speed, alignment: .leading)
+            SideButtons(compact: true).driveFrame(layout.tools)
+            GuideBar(compact: true).driveFrame(layout.arrival)
+            MenuBar(meter: $meter, keep: { keeping = true }, history: { history = true },
+                    setting: { setting = true }, compact: true)
+                .driveFrame(layout.menu)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+
+    private var driveDetails: some View {
+        VStack(spacing: 4) {
+            mapNotices
+            GuideDetails()
+        }
     }
 
     #if DEBUG
@@ -133,6 +185,13 @@ struct RootView: View {
         }
     }
     #endif
+}
+
+private extension View {
+    func driveFrame(_ rect: CGRect, alignment: Alignment = .topLeading) -> some View {
+        frame(width: rect.width, height: rect.height, alignment: alignment)
+            .position(x: rect.midX, y: rect.midY)
+    }
 }
 
 private struct HeightReader: View {
@@ -194,7 +253,22 @@ private struct MenuBar: View {
     var keep: () -> Void
     var history: () -> Void
     var setting: () -> Void
+    var compact = false
     var body: some View {
+        if compact {
+            HStack(spacing: 0) {
+                item("star.fill", "保存", false, keep)
+                item("clock.arrow.circlepath", "履歴", false, history)
+                item("gearshape.fill", "設定", false, setting)
+                item("speedometer", "メーター", meter) { meter = true }
+                item("map.fill", "地図", !meter) { meter = false }
+            }
+            .background(.regularMaterial, in: Capsule())
+        } else {
+            regularMenu
+        }
+    }
+    private var regularMenu: some View {
         HStack(spacing: 10) {
             HStack(spacing: 0) {
                 item("star.fill", "保存", false, keep)
@@ -214,7 +288,7 @@ private struct MenuBar: View {
         Button(action: go) {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.title3)
-                Text(name).font(.caption2.weight(.semibold))
+                Text(name).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .foregroundStyle(on ? Color.accentColor : Color.primary)
             .frame(maxWidth: .infinity).frame(height: 48)
@@ -300,35 +374,53 @@ private struct HistorySheet: View {
 
 private struct GuideCard: View {
     @EnvironmentObject var nav: NavModel
-    @EnvironmentObject var prefs: Prefs
+    @Environment(\.colorScheme) private var scheme
+    var previewWidth: CGFloat = 150
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 9) {
             if let g = nav.guide {
-                HStack(alignment: .center, spacing: 14) {
-                    if g.showJunction, let plan = nav.route?.plan {
-                        JunctionDiagram(plan: plan, update: g, roads: nav.roads, lanes: nav.lanes)
-                            .id(g.next.along)
-                            .id(nav.route?.id)
-                            .frame(width: 150, height: 90)
-                            .accessibilityHidden(true)
-                    } else {
-                        Image(systemName: g.next.kind.icon).font(.system(size: 38, weight: .bold)).frame(width: 52)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            if g.showJunction {
-                                Image(systemName: g.next.kind.icon).font(.title3.bold())
-                            }
-                            Text(g.turnDistance)
-                                .font(.system(size: 34, weight: .bold)).monospacedDigit()
-                                .lineLimit(1).minimumScaleFactor(0.6)
-                        }
-                        Text(g.next.text).font(.title3.weight(.semibold)).lineLimit(3).minimumScaleFactor(0.8)
-                    }
-                    Spacer(minLength: 0)
+                if g.showJunction, let plan = nav.route?.plan {
+                    JunctionDiagram(plan: plan, update: g, roads: nav.roads, lanes: nav.lanes)
+                        .id(g.next.along)
+                        .id(nav.route?.id)
+                        .frame(width: previewWidth, height: previewWidth * 0.58)
+                        .accessibilityHidden(true)
                 }
-                .padding(14)
-                if let l = nav.lanes { LaneRow(lanes: l, kind: l.kind) }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Image(systemName: g.next.kind.icon)
+                            .font(.system(size: 25, weight: .heavy))
+                            .foregroundStyle(scheme == .dark ? Color.mint : Color(red: 0, green: 0.42, blue: 0.34))
+                        Text(g.turnDistance).font(.system(size: 34, weight: .bold)).monospacedDigit()
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.55)
+                    Text(g.next.text).font(.headline).lineLimit(2).minimumScaleFactor(0.72)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("現在地を確かめています").font(.headline).frame(maxWidth: .infinity)
+            }
+        }
+        .padding(8)
+        .background(scheme == .dark ? Color(red: 0.055, green: 0.085, blue: 0.13) : Color.white,
+                    in: RoundedRectangle(cornerRadius: 19))
+        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct GuideDetails: View {
+    @EnvironmentObject var nav: NavModel
+    var body: some View {
+        if let g = nav.guide {
+            VStack(spacing: 0) {
+                if let l = nav.lanes {
+                    ViewThatFits(in: .horizontal) {
+                        LaneRow(lanes: l, kind: l.kind)
+                        ScrollView(.horizontal) { LaneRow(lanes: l, kind: l.kind) }
+                    }
+                }
                 if let left = nav.side {
                     HStack(spacing: 8) {
                         Image(systemName: left ? "arrow.left.to.line" : "arrow.right.to.line")
@@ -348,21 +440,18 @@ private struct GuideCard: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.white.opacity(0.14))
                 }
-            } else {
-                Text("現在地を確かめています").font(.title3.weight(.semibold)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
+            .foregroundStyle(.white)
+            .background(Color(red: 0.05, green: 0.24, blue: 0.34), in: RoundedRectangle(cornerRadius: 14))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
-        .foregroundStyle(.white)
-        .background(Color(red: 0.05, green: 0.27, blue: 0.40))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .shadow(radius: 4, y: 2)
-        .accessibilityElement(children: .combine)
     }
 }
 
 private struct GuideBar: View {
     @EnvironmentObject var nav: NavModel
     @EnvironmentObject var prefs: Prefs
+    var compact = false
     var body: some View {
         HStack(spacing: 0) {
             if let g = nav.guide, let a = nav.arrival {
@@ -376,11 +465,11 @@ private struct GuideBar: View {
                 }
             } else { Spacer() }
             Button { nav.stop() } label: {
-                Text("終了").font(.headline).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 52)
+                Text("終了").font(.headline).foregroundStyle(.white).padding(.horizontal, compact ? 12 : 20).frame(height: compact ? 48 : 52)
                     .background(Color.red, in: RoundedRectangle(cornerRadius: 14))
             }
         }
-        .padding(10)
+        .padding(compact ? 8 : 10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
     }
     private func cell(_ a: String, _ b: String) -> some View {
@@ -396,14 +485,16 @@ private struct GuideBar: View {
 private struct SpeedView: View {
     @EnvironmentObject var nav: NavModel
     @EnvironmentObject var prefs: Prefs
+    var compact = false
     var body: some View {
-        VStack(spacing: 6) {
+        let stack = compact ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 6))
+        stack {
             if nav.limit > 0 { LimitSign(limit: nav.limit) }
             VStack(spacing: -2) {
-                Text("\(nav.speedKmh)").font(.title.bold()).monospacedDigit()
+                Text("\(nav.speedKmh)").font(compact ? .title2.bold() : .title.bold()).monospacedDigit()
                 Text("km/h").font(.caption2).foregroundStyle(.secondary)
             }
-            .frame(width: 66, height: 66)
+            .frame(width: compact ? 54 : 66, height: compact ? 54 : 66)
             .background(.regularMaterial, in: Circle())
             .accessibilityElement(children: .combine)
         }
@@ -413,8 +504,9 @@ private struct SpeedView: View {
 private struct SideButtons: View {
     @EnvironmentObject var nav: NavModel
     @EnvironmentObject var prefs: Prefs
+    var compact = false
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: compact ? 4 : 10) {
             round("camera.fill", "ここにオービスを足す") { nav.addCameraHere() }
             round(prefs.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", prefs.voice ? "声の案内を消す" : "声の案内を出す") { prefs.voice.toggle() }
             round(prefs.northUp ? "n.circle" : "location.north.line.fill", prefs.northUp ? "進む向きを上にする" : "北を上にする") { prefs.northUp.toggle(); nav.follow = true }
@@ -423,7 +515,7 @@ private struct SideButtons: View {
     }
     private func round(_ icon: String, _ label: String, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
-            Image(systemName: icon).font(.title3.weight(.semibold)).frame(width: 52, height: 52)
+            Image(systemName: icon).font(.title3.weight(.semibold)).frame(width: compact ? 46 : 52, height: compact ? 46 : 52)
                 .background(.regularMaterial, in: Circle())
         }
         .tint(.primary)
@@ -586,6 +678,7 @@ struct SearchSheet: View {
 
 private struct WeatherChip: View {
     @EnvironmentObject var nav: NavModel
+    var compact = false
     var body: some View {
         if let h = nav.weatherHere {
             VStack(alignment: .trailing, spacing: 6) {
@@ -598,10 +691,11 @@ private struct WeatherChip: View {
     }
     private func one(_ w: Weather, _ at: String, _ label: String?) -> some View {
         HStack(spacing: 6) {
-            if let l = label { Text(l).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+            if let l = label { Text(l).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7) }
             Image(systemName: w.icon).symbolRenderingMode(.hierarchical)
                 .foregroundStyle(w.icon.contains("sun") ? Color.orange : w.icon.contains("rain") ? Color.blue : Color.primary)
-            Text("\(w.temp)°").font(label == nil ? .headline : .title2.bold()).monospacedDigit()
+            Text("\(w.temp)°").font(label == nil || compact ? .headline : .title2.bold()).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(at)の天気は\(w.word)、\(w.temp)度")

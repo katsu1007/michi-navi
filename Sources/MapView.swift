@@ -455,11 +455,14 @@ struct MapView: UIViewRepresentable {
         }
         #endif
 
+        private var lastMapSize = CGSize.zero
         private func puckSync(_ m: MKMapView) {
             guard let p = nav.puck, UIApplication.shared.applicationState != .background else { return }
             let guide = nav.phase == .guide
             let first = shownPuck == nil
-            let changed = p != shownPuck || nav.follow != wasFollow || nav.prefs.northUp != wasNorth || guide != wasGuide || nav.recenter != wasRecenter
+            let resized = lastMapSize != m.bounds.size
+            lastMapSize = m.bounds.size
+            let changed = resized || p != shownPuck || nav.follow != wasFollow || nav.prefs.northUp != wasNorth || guide != wasGuide || nav.recenter != wasRecenter
             guard changed else { return }
             let entering = first || (nav.follow && !wasFollow) || guide != wasGuide || nav.prefs.northUp != wasNorth || nav.recenter != wasRecenter
             if guide != wasGuide || nav.recenter != wasRecenter { myFar = nil; judge?.cancel(); judge = nil }
@@ -476,7 +479,9 @@ struct MapView: UIViewRepresentable {
                 let pitch: CGFloat = guide && !northUp ? 50 : 0
                 // 進む向きが上の時だけ、見る場所を進む方へずらす（先が広く見える）。
                 // 北が上の時は、どちらへ走っても車を真ん中に置く（ずらすと、向きによって端や下の枠へ寄る）
-                let a = p.heading * .pi / 180, d = guide && !northUp ? far * 0.16 : 0
+                let a = p.heading * .pi / 180
+                let wide = m.bounds.width > m.bounds.height
+                let d = guide && !northUp ? far * (wide ? 0.08 : 0.16) : 0
                 let k = 6_371_000.0 * Double.pi / 180
                 let c = CLLocationCoordinate2D(latitude: p.lat + cos(a) * d / k,
                                                longitude: p.lon + sin(a) * d / (k * cos(p.lat * .pi / 180)))
