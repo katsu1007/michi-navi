@@ -382,7 +382,8 @@ private struct GuideCard: View {
         HStack(spacing: 9) {
             if let g = nav.guide {
                 if g.showJunction, let plan = nav.route?.plan {
-                    JunctionDiagram(plan: plan, update: g, roads: nav.roads, lanes: nav.lanes)
+                    JunctionDiagram(plan: plan, update: g, roads: nav.roads,
+                                    lanes: nav.lanes?.kind == g.next.kind ? nav.lanes : nil)
                         .id(g.next.along)
                         .id(nav.route?.id)
                         .frame(width: previewWidth, height: previewWidth * 0.58)
@@ -397,6 +398,7 @@ private struct GuideCard: View {
                     }
                     .lineLimit(1).minimumScaleFactor(0.55)
                     Text(g.next.text).font(.headline).lineLimit(2).minimumScaleFactor(0.72)
+                        .accessibilityIdentifier(g.showJunction ? "junction.turn" : "guide.turn")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {

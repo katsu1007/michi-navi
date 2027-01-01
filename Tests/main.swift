@@ -504,5 +504,84 @@ for (width,height) in [(320,548), (375,647), (393,759), (430,839),
     }
 }
 
+// 案内地点は実際の角より10m先。反対向きの小さな折れがその直後にある。
+for right in [false, true] {
+    let sign = right ? -1.0 : 1.0
+    let p = RoutePlan(steps: [
+        RouteStepIn(points: [at(0,0), at(100,0), at(100,10*sign)], text: right ? "右折" : "左折"),
+        RouteStepIn(points: [at(101,20*sign), at(101,100*sign)], text: "目的地")
+    ])
+    let m = p.maneuvers[0]
+    ok(abs(JunctionScene.corner(plan: p, turn: m) - 100) < 0.1, "手前の角を選ぶ \(m.kind)")
+    let u = GuidanceTracker(plan: p).update(at(80,0), course: 90, speed: 12, accuracy: 5)!
+    let scene = JunctionScene(plan: p, update: u, branches: [], lanes: nil)
+    let head = scene?.faces.dropLast().last?.points ?? []
+    ok(head.count == 3 && (180 - head[0].x) * sign > 35, "経路も案内側へ曲がる \(m.kind)")
+}
+
+do {
+    let t = GuidanceTracker(plan: plan)
+    func position(_ y: Double) -> GuidanceTracker.Update {
+        t.update(at(960,y), course: 90, speed: 12, accuracy: 5)!
+    }
+    let u = position(0), key = u.next.along
+    let lost = position(80)
+    ok(u.speech != nil && lost.snapped == nil && !lost.invalidatesVoice(at: key), "GPSが1回ずれても直前の声を残す")
+    let back = position(0)
+    ok(back.speech == nil && !back.invalidatesVoice(at: key), "復帰しても言い直さない")
+    _ = position(80)
+    _ = position(80)
+    let off = position(80)
+    ok(off.offRoute && off.invalidatesVoice(at: key) && !off.invalidatesVoice(at: nil), "離脱確定で案内だけ停止")
+    var row = RoadGuide.Lanes(at: key - 100, lanes: [["through"],["right"]], good: [true,false], kind: .straight)
+    ok(row.visible(before: u.next), "右折より手前の直進交差点も車線を表示")
+    row.at = key
+    ok(!row.visible(before: u.next), "右折地点で直進車線を誤表示しない")
+    row.kind = .right
+    row.good = [false,true]
+    ok(row.visible(before: u.next), "一致する右折車線を表示")
+    row.lanes[0] = ["none"]
+    ok(!row.visible(before: u.next), "不明な車線を補わない")
+}
+
+// routes リリースを指定して実行。案内文だけでなく投影後の白い三角形の向きも検査。
+if let file = ProcessInfo.processInfo.environment["ROUTES"] {
+    struct Sample: Decodable {
+        struct Step: Decodable { let pts: [[Double]]; let text: String }
+        let steps: [Step]
+        let name: String
+    }
+    let routes = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+    var turns = 0, frames = 0, failures = 0
+    for route in routes {
+        let plan = RoutePlan(steps: route.steps.map {
+            RouteStepIn(points: $0.pts.map { GeoPoint(lat: $0[0], lon: $0[1]) }, text: $0.text)
+        })
+        for (i, m) in plan.maneuvers.enumerated() where [.left,.right,.slightLeft,.slightRight].contains(m.kind) {
+            turns += 1
+            let right = m.kind == .right || m.kind == .slightRight
+            var misses: [Int] = []
+            for distance in [97,55,30,15,10,5,1,0,-2] {
+                let s = min(plan.length, max(0, m.along - Double(distance)))
+                let u = GuidanceTracker.Update(along: s, offset: 0, snapped: plan.point(s), bearing: plan.bearing(s)!,
+                    next: m, after: plan.maneuvers[i+1], toNext: max(0,m.along-s), remaining: plan.length-s, showJunction: true)
+                frames += 1
+                let scene = JunctionScene(plan: plan, update: u, branches: [], lanes: nil)
+                if let face = scene?.faces.dropLast().last, face.color == "FFFFFF", face.points.count == 3 {
+                    let head = face.points
+                    let side: CGFloat = right ? 1 : -1
+                    if (head[0].x - 180) * side > 0,
+                       head.allSatisfy({ (0...360).contains($0.x) && (0...210).contains($0.y) }),
+                       (head[0].x - (head[1].x + head[2].x)/2) * side > 0.01 { continue }
+                }
+                misses.append(distance)
+                failures += 1
+            }
+            if !misses.isEmpty { print(route.name, m.text, Int(m.along), misses) }
+        }
+    }
+    ok(turns > 0 && failures == 0, "立体案内 \(routes.count)経路 \(turns)角 \(frames)場面 逆向き・欠落\(failures)")
+}
+
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")

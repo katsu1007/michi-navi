@@ -250,11 +250,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard let r = guideRoads, let g = roadGuide, u.snapped != nil else { lanes = nil; side = nil; limit = 0; cameraAhead = nil; return }
         let fast = v > 19.4
         let candidate = g.lanes(u.along, reach: fast ? 800 : 350)
-        if prefs.lanes, let candidate, abs(candidate.at - u.next.along) <= 12,
-           candidate.kind == u.next.kind, candidate.lanes.allSatisfy({ ways in
-               !ways.isEmpty && ways.allSatisfy { ["left", "right", "through", "reverse", "sharp_left", "sharp_right",
-                                                   "slight_left", "slight_right", "merge_to_left", "merge_to_right"].contains($0) }
-           }) {
+        if prefs.lanes, let candidate, candidate.visible(before: u.next) {
             lanes = candidate
         } else {
             lanes = nil

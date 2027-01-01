@@ -44,15 +44,29 @@ if [ "$1" = tile ]; then
 fi
 # 保存した場所の名前を、本当に押して変える
 taps() {
-  xcodebuild test -project MichiNavi.xcodeproj -scheme Taps ${1:+-only-testing:Taps/Taps/$1} -destination "id=$ID" -resultBundlePath r.xcresult -quiet || BAD=1
-  xcrun xcresulttool export attachments --path r.xcresult --output-path att || true
-  python3 -c "import json,shutil
-for t in json.load(open('att/manifest.json')):
+  session=$(mktemp -d)
+  result="$session/r.xcresult"
+  attachments="$session/att"
+  xcodebuild test -project MichiNavi.xcodeproj -scheme Taps -parallel-testing-enabled NO ${1:+-only-testing:Taps/Taps/$1} -destination "id=$ID" -resultBundlePath "$result" -quiet || BAD=1
+  xcrun xcresulttool export attachments --path "$result" --output-path "$attachments" || true
+  ATT="$attachments" python3 -c "import json,shutil,os
+base=os.environ['ATT']+'/'
+for t in json.load(open(base+'manifest.json')):
   for a in t['attachments']:
-    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('s1','s2','s3','s4','s5','s6','s7','n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6','a7','a8','c1','c2','c3','c4') and shutil.copy('att/'+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
-  xcrun xcresulttool get test-results summary --path r.xcresult | sed 's/^/記録 /' | grep -E "failureText|result|passedTests"
+    n=a['suggestedHumanReadableName']; print('記録 絵',n); n[:2] in('j1','j2','j3','j4','s1','s2','s3','s4','s5','s6','s7','n1','n2','n3','n4','x-','a1','a2','a3','a4','a5','a6','a7','a8','c1','c2','c3','c4') and shutil.copy(base+a['exportedFileName'],'shots/'+n.split('_')[0].split('.')[0]+'.png')" || true
+  xcrun xcresulttool get test-results summary --path "$result" | sed 's/^/記録 /' | grep -E "failureText|result|passedTests"
   [ -z "$BAD" ] && echo "記録 押す試験は合格" || echo "記録 押す試験は不合格"
 }
+if [ "$1" = junction ]; then
+  trap 'xcrun simctl ui "$ID" appearance light' EXIT
+  xcrun simctl ui "$ID" appearance light
+  taps testJunctionLight
+  xcrun simctl ui "$ID" appearance dark
+  taps testJunctionDark
+  for name in j1 j2 j3 j4; do test -s "shots/$name.png"; done
+  test -z "$BAD"
+  exit 0
+fi
 # 北を上にして南・東へ走る時も、車が見える所にいるか。声の音の大きさの記録も取る
 north() {
   X="-northUp YES"

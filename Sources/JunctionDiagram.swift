@@ -39,7 +39,7 @@ struct JunctionDiagram: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .task(id: roads.map { ObjectIdentifier($0) }) {
             guard let roads else { branches = []; return }
-            let corner = update.next.along
+            let corner = JunctionScene.corner(plan: plan, turn: update.next)
             let route = plan
             let result = await Task.detached {
                 JunctionScene.branches(plan: route, corner: corner, roads: roads)

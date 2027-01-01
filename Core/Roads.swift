@@ -252,6 +252,18 @@ struct RoadGuide {
         var lanes: [[String]]   // 左から
         var good: [Bool]        // 走ってよい車線
         var kind: TurnKind      // この交差点でどっちへ行くか
+
+        // 直進で通過する途中の交差点には、次の右左折とは別に車線の列を出す。
+        func visible(before next: Maneuver) -> Bool {
+            let through = kind == .straight && at < next.along - 12
+            guard through || (kind == next.kind && abs(at - next.along) <= 12) else { return false }
+            return lanes.allSatisfy { ways in
+                !ways.isEmpty && ways.allSatisfy {
+                    ["left", "right", "through", "reverse", "sharp_left", "sharp_right",
+                     "slight_left", "slight_right", "merge_to_left", "merge_to_right"].contains($0)
+                }
+            }
+        }
     }
     struct Span { var from: Double; var to: Double; var line: Int }
     /// at＝出発からの m、place＝本当の場所
@@ -434,7 +446,7 @@ struct RoadGuide {
 }
 
 extension RoutePlan {
-    private func index(_ s: Double) -> Int? {
+    func index(_ s: Double) -> Int? {
         guard cum.count > 1, s >= 0, s <= length else { return nil }
         var lo = 0, hi = cum.count - 1
         while hi - lo > 1 { let m = (lo + hi) / 2; if cum[m] <= s { lo = m } else { hi = m } }

@@ -165,7 +165,7 @@ final class GuidanceTracker {
         /// 交差点を過ぎた時と直前の案内が来た時に古い順番待ちを破棄する。
         func invalidatesVoice(at corner: Double?) -> Bool {
             guard let corner else { return false }
-            return snapped == nil || corner != next.along || (showJunction && speech != nil)
+            return offRoute || corner != next.along || (showJunction && speech != nil)
         }
         var showJunction = false
         var turnDistance: String {

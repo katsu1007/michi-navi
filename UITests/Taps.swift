@@ -1,4 +1,6 @@
 import XCTest
+import CoreLocation
+import UIKit
 
 final class Taps: XCTestCase {
     private let app = XCUIApplication()
@@ -122,6 +124,45 @@ final class Taps: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
         tap(add, "場所の札の「ここにオービスを足す」"); sleep(2); shot("c4-dochira")
         XCTAssertTrue(app.buttons["下の道"].exists, "どちらの道か聞かない")
+    }
+
+    // tools/shots.sh junction が外観を切り替えて、同じオフライン経路を再生する。
+    func testJunctionLight() { checkJunction("j1", "j2") }
+    func testJunctionDark() { checkJunction("j3", "j4") }
+
+    private func checkJunction(_ portrait: String, _ landscape: String) {
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer {
+            app.terminate()
+            device.orientation = .portrait
+            device.location = nil
+        }
+        device.location = XCUILocation(location: CLLocation(latitude: 35.2510, longitude: 136.8130))
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launchEnvironment = ["DEMO_OWN": "1", "DEMO_TO": "35.1709,136.8815", "DEMO_GO": "1"]
+        app.launch()
+        let stop = app.buttons["終了"]
+        guard stop.waitForExistence(timeout: 75) else { shot("x-start"); XCTFail("案内が始まらない"); return }
+        // 稲沢駅付近から名古屋駅へ。最初の右折の35m手前で止める。
+        device.location = XCUILocation(location: CLLocation(latitude: 35.25092092, longitude: 136.81415784))
+        let turn = app.staticTexts["junction.turn"]
+        XCTAssertTrue(turn.waitForExistence(timeout: 15))
+        XCTAssertEqual(turn.label, "右方向")
+        for (orientation, name) in [(UIDeviceOrientation.portrait, portrait), (.landscapeLeft, landscape)] {
+            device.orientation = orientation
+            sleep(3)
+            let center = app.buttons["現在地に戻る"]
+            XCTAssertTrue(center.isHittable && stop.isHittable)
+            XCTAssertFalse(center.frame.intersects(stop.frame))
+            XCTAssertEqual(app.frame.width > app.frame.height, orientation == .landscapeLeft)
+            tap(center, "現在地に戻る")
+            sleep(2)
+            shot(name)
+            XCTAssertTrue(turn.exists && stop.exists)
+        }
+        tap(stop, "終了")
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
     }
 
     /// 走っている間に地図を指で動かす。結果（指についてきたか・固まらなかったか）は、アプリの記録に出る
