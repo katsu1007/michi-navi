@@ -25,7 +25,7 @@ final class Voice: NSObject {
         #if DEBUG
         if ProcessInfo.processInfo.environment["DEMO_PACK"] != nil { demoPack() }
         #endif
-        open()
+        openPack()
         // 電話などで止められたら、途中の声は捨てる（古い案内を後から言わない）
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
@@ -65,7 +65,7 @@ final class Voice: NSObject {
         return d.appendingPathComponent("koe.wav")
     }
     /// 読み込んだ声。無ければ、配る時に手で入れた声（かつに直接渡す IPA だけ。公開の置き場所の物には入っていない）
-    private func open() {
+    private func openPack() {
         let own = (try? Data(contentsOf: Self.packFile)).flatMap { VoicePack($0) }
         pack = own ?? Bundle.main.url(forResource: "koe", withExtension: "wav").flatMap { try? Data(contentsOf: $0) }.flatMap { VoicePack($0) }
         prefs.packOwn = own != nil
@@ -82,13 +82,13 @@ final class Voice: NSObject {
         let open = u.startAccessingSecurityScopedResource()
         defer { if open { u.stopAccessingSecurityScopedResource() } }
         guard let d = try? Data(contentsOf: u), let v = VoicePack(d), (try? d.write(to: Self.packFile, options: .atomic)) != nil else { return nil }
-        open()
+        openPack()
         prefs.usePack = true
         return v.name
     }
     func drop() {
         try? FileManager.default.removeItem(at: Self.packFile)
-        open()
+        openPack()
     }
 
     /// 案内の合間のひとりごと。案内が来たら、途中でもやめる
