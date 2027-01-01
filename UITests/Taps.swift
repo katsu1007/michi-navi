@@ -6,7 +6,8 @@ final class Taps: XCTestCase {
     private let app = XCUIApplication()
 
     private func shot(_ n: String) {
-        let a = XCTAttachment(screenshot: app.screenshot(), quality: .original)
+        let screen = n.hasPrefix("j") ? XCUIScreen.main.screenshot() : app.screenshot()
+        let a = XCTAttachment(screenshot: screen, quality: .original)
         a.name = n; a.lifetime = .keepAlways; add(a)
     }
     private func tap(_ e: XCUIElement, _ what: String) {
