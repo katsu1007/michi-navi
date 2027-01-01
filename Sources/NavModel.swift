@@ -296,7 +296,8 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
     /// 今走っている所に足す
     func addCameraHere() {
-        guard let l = last, l.timestamp.timeIntervalSinceNow > -10, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 50 else { return flash("現在地がはっきりしないので、足せませんでした。") }
+        // 止まっている間は新しい位置が来ないことがある
+        guard let l = last, l.timestamp.timeIntervalSinceNow > -10 || l.speed < 1.5 || guessing, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 50 else { return flash("現在地がはっきりしないので、足せませんでした。") }
         let moving = l.course >= 0 && l.speed > 1.5
         let here = puck.map { GeoPoint(lat: $0.lat, lon: $0.lon) } ?? GeoPoint(l.coordinate)
         var high: Bool?

@@ -85,7 +85,8 @@ if [ "$1" = own ]; then own; exit 0; fi
 if [ "$1" = orbis ]; then
   D="$(xcrun simctl get_app_container $ID $B data)/Documents"
   export SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d1-orbis
-  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d2-jibun
+  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d2-jibun; sleep 12; shot d2-jibun2
+  export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d2-jibun3
   export SIMCTL_CHILD_DEMO_AT=35.2715,136.8300,5000; run; sleep 13; shot d3-ryokin
   hear() { echo "記録 $1 $(grep オービス "$D/said.txt" | grep -vcE "^. (音 |音にできず)")"; rm -f "$D/said.txt"; }
   xcrun simctl location $ID set 35.224688,136.95676; rm -f "$D/said.txt"; run; sleep 10
