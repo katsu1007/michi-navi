@@ -413,6 +413,26 @@ do {
         }
         guard visible else { continue }
         let scene = JunctionScene(plan: plan, update: update, branches: branches, lanes: nil)!
+        if data != nil {
+            let expected = distance > 36 ? "手前は直進" : nil
+            ok(scene.approachHint == expected, "分岐の手前だけ通過を案内 \(distance)m")
+        }
+        if distance == 1 { ok(update.turnDistance == "ここ", "曲がり角で0mと表示しない") }
+        if distance == 55 {
+            ok(JunctionScene.bypassHint(plan: plan, update: update, branches: []) == nil, "分岐不明なら案内を作らない")
+            var opposite = update
+            opposite.next.kind = .left
+            ok(JunctionScene.bypassHint(plan: plan, update: opposite, branches: branches) == nil, "反対側の脇道は数えない")
+            var following = update
+            following.after = Maneuver(along: corner + 60, text: "左折", kind: .left)
+            ok(following.followingDistance == "60 m先", "次の左折までの距離は右折地点から")
+            for lane in [0, 5] {
+                let directions = (0..<6).map { $0 == lane ? ["right"] : ["through"] }
+                let lanes = RoadGuide.Lanes(at: corner, lanes: directions, good: directions.map { $0 == ["right"] }, kind: .right)
+                let wide = JunctionScene(plan: plan, update: update, branches: branches, lanes: lanes)
+                ok(wide != nil, "6車線の端でも小窓が消えない")
+            }
+        }
         ok(scene.faces.last!.points.allSatisfy { (0...360).contains($0.x) && (0...210).contains($0.y) },
            "現在地が画面内")
         if let export {
@@ -421,6 +441,7 @@ do {
                 try! bytes.write(to: URL(fileURLWithPath: export + "/" + name + ".json"))
             }
             write(String(Int(distance)), scene)
+            try! (scene.approachHint ?? "").write(toFile: export + "/hint-\(Int(distance)).txt", atomically: true, encoding: .utf8)
             if distance == 30 {
                 let lanes = RoadGuide.Lanes(at: corner, lanes: [["through"],["right"]],
                                            good: [false,true], kind: .right)

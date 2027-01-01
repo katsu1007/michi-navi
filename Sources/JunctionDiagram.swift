@@ -21,6 +21,12 @@ struct JunctionDiagram: View {
                 context.fill(path, with: .color(color))
                 context.stroke(path, with: .color(color), lineWidth: 0.6)
             }
+            if let hint = scene.approachHint, scene.signs.isEmpty {
+                let panel = Path(roundedRect: CGRect(x: 53, y: 6, width: 254, height: 50), cornerRadius: 14)
+                context.fill(panel, with: .color(.black.opacity(0.82)))
+                let text = Text(hint).font(.system(size: 30, weight: .bold)).foregroundColor(.white)
+                context.draw(text, at: CGPoint(x: 180, y: 31))
+            }
             for sign in scene.signs {
                 let bounds = CGRect(x: sign.x - 81, y: 12, width: 162, height: 36)
                 let panel = Path(roundedRect: bounds, cornerRadius: 4)

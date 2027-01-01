@@ -12,6 +12,29 @@ struct JunctionScene {
     }
     var faces: [Face] = []
     var signs: [Sign] = []
+    private(set) var approachHint: String?
+
+    /// 同じ側に曲がれる手前の枝があっても、通過後は案内を残さない。
+    static func bypassHint(plan: RoutePlan, update: GuidanceTracker.Update,
+                           branches: [[GeoPoint]]) -> String? {
+        guard update.showJunction, update.snapped != nil else { return nil }
+        let right = update.next.kind == .right || update.next.kind == .slightRight
+        let corner = update.next.along
+        for road in branches {
+            guard let node = road.first, let tip = road.first(where: { node.distance(to: $0) > 3 }),
+                  let match = plan.match(node, from: update.along, to: corner),
+                  match.offset < 4, match.along > update.along + 4,
+                  (12...75).contains(corner - match.along),
+                  let incoming = plan.bearing(max(0, match.along - 5)),
+                  let outgoing = plan.bearing(match.along + 5),
+                  angleGap(incoming, outgoing) < 20 else { continue }
+            let angle = (node.bearing(to: tip) - incoming + 540).truncatingRemainder(dividingBy: 360) - 180
+            if (40...135).contains(abs(angle)), (angle > 0) == right {
+                return "手前は直進"
+            }
+        }
+        return nil
+    }
 
     /// 進入路に接続する枝だけを拾う。交差するだけの高架を分岐にしない。
     static func branches(plan: RoutePlan, corner: Double, roads: Roads) -> [[GeoPoint]] {
@@ -49,6 +72,7 @@ struct JunctionScene {
         guard let origin = plan.point(back), let center = plan.point(corner),
               let exit = plan.point(end), end > corner + 1 else { return nil }
         self.signs = signs
+        approachHint = Self.bypassHint(plan: plan, update: update, branches: branches)
         let heading = origin.bearing(to: center) * .pi / 180
         let depth = max(10, distance)
         // 遠い角でも手前の分岐を読めるよう、奥行きだけを圧縮する。
@@ -58,11 +82,13 @@ struct JunctionScene {
             return CGPoint(x: v.x * cos(heading) - v.y * sin(heading),
                            y: v.x * sin(heading) + v.y * cos(heading))
         }
+        // 多車線でも一番外の車線と矢印が画面に収まる縮尺にする。
+        let lateralScale = min(35, 320 / (3.2 * Double(max(1, lanes?.lanes.count ?? 0))))
         func project(_ p: CGPoint) -> CGPoint {
             let progress = min(1, max(0, p.y / depth))
             let z = max(-2, p.y * compression * (0.25 + 0.75 * progress))
             let scale = 12 / (12 + z)
-            return CGPoint(x: 180 + 35 * p.x * scale, y: 53 + 155 * scale)
+            return CGPoint(x: 180 + lateralScale * p.x * scale, y: 53 + 155 * scale)
         }
         func face(_ color: String, _ points: [CGPoint]) {
             faces.append(Face(color: color, points: points))
@@ -98,7 +124,7 @@ struct JunctionScene {
                     }
                     previous = (endLeft, endRight)
                     face(color, [left, right, endRight, endLeft])
-                    if width <= 3.05 && offset == 0 {
+                    if width == 3.05 {
                         let r = min(5, hypot(left.x - right.x, left.y - right.y) / 2)
                         face(color, (0..<10).map { i in
                             let angle = Double(i) * .pi / 5
@@ -167,12 +193,8 @@ struct JunctionScene {
         let tail = departure.filter { hypot($0.x, $0.y - depth) > radius }
         let path = before + bend + tail
         band(path, 3.05, "009D68")
-        if let first = path.first {
-            let center = project(first)
-            face("009D68", [CGPoint(x:center.x-53,y:208), CGPoint(x:center.x+53,y:208),
-                            CGPoint(x:center.x+53,y:210), CGPoint(x:center.x-53,y:210)])
-        }
-        let arrow = path.prefix { abs(project($0).x - 180) < 128 }
+
+        let arrow = path.prefix { abs(project($0).x - 180) < 158 }
         guard arrow.count >= 2, let last = arrow.last else { return nil }
         band(Array(arrow), 0.72, "FFFFFF")
         let tip = project(last)

@@ -319,7 +319,9 @@ private struct GuideCard: View {
                             if g.showJunction {
                                 Image(systemName: g.next.kind.icon).font(.title3.bold())
                             }
-                            Text(NavText.shown(g.toNext)).font(.system(size: 34, weight: .bold)).monospacedDigit()
+                            Text(g.turnDistance)
+                                .font(.system(size: 34, weight: .bold)).monospacedDigit()
+                                .lineLimit(1).minimumScaleFactor(0.6)
                         }
                         Text(g.next.text).font(.title3.weight(.semibold)).lineLimit(3).minimumScaleFactor(0.8)
                     }
@@ -335,9 +337,9 @@ private struct GuideCard: View {
                     }
                     .font(.headline).padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.22))
                 }
-                if let a = g.after, a.along - g.next.along < 400 {
+                if let a = g.after, let distance = g.followingDistance {
                     HStack(spacing: 8) {
-                        Text("その先")
+                        Text("その後 \(distance)").fixedSize()
                         Image(systemName: a.kind.icon)
                         Text(a.text).lineLimit(1)
                         Spacer(minLength: 0)
@@ -367,7 +369,11 @@ private struct GuideBar: View {
                 let min = max(1, Int((a.timeIntervalSinceNow / 60).rounded()))
                 cell(a.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "ja_JP"))), "到着")
                 cell(min >= 60 ? "\(min / 60):\(String(format: "%02d", min % 60))" : "\(min)", min >= 60 ? "時間" : "分")
-                cell(g.remaining >= 10_000 ? "\(Int((g.remaining / 1000).rounded()))" : String(format: "%.1f", g.remaining / 1000), "km")
+                if g.remaining < 1000 {
+                    cell(String(Int(g.remaining.rounded())), "m")
+                } else {
+                    cell(g.remaining >= 10_000 ? "\(Int((g.remaining / 1000).rounded()))" : String(format: "%.1f", g.remaining / 1000), "km")
+                }
             } else { Spacer() }
             Button { nav.stop() } label: {
                 Text("終了").font(.headline).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 52)

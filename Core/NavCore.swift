@@ -168,6 +168,17 @@ final class GuidanceTracker {
             return snapped == nil || corner != next.along || (showJunction && speech != nil)
         }
         var showJunction = false
+        var turnDistance: String {
+            if showJunction && toNext < 5 { return "ここ" }
+            return NavText.shown(toNext)
+        }
+
+        var followingDistance: String? {
+            guard let after, after.kind != .arrive else { return nil }
+            let gap = after.along - next.along
+            guard gap > 0, gap < 400 else { return nil }
+            return gap < 10 ? "すぐ" : NavText.shown(gap) + "先"
+        }
         var offRoute = false
         var arrived = false
     }
