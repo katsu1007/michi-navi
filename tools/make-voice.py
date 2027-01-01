@@ -31,8 +31,14 @@ for f, t in zip(rest[::2], rest[1::2]):
     rows = [l.rstrip('\n').split('\t') for l in open(t) if l.strip()]
     h, runs, gaps, _ = lines(x, sr, len(rows))
     # 目次に「=3」とある行は、その行の中の広い間を3つに数える（切らずに1つにする）
-    parts = [int(r[2]) if len(r) > 2 else 1 for r in rows]
+    parts = [int(r[2]) if len(r) > 2 and r[2][0] != '@' else 1 for r in rows]
     cut = sorted(gaps[:sum(parts) - 1])
+    # 行の間が詰まっている録音は、3つ目の欄に「@始まりの秒」を書いて、切る所を決める
+    if rows[0][2:] and rows[0][2][0] == '@':
+        at = [round(float(r[2][1:]) * 100) for r in rows]
+        cut = [min(range(len(runs)), key=lambda i: abs(runs[i][0] - t)) for t in at[1:]]
+        assert all(abs(runs[c][0] - t) <= 3 for c, t in zip(cut, at[1:])), '切る所に声の始まりが無い'
+        parts = [1] * len(rows)
     seg = [(runs[a][0], runs[b - 1][1]) for a, b in zip([0] + cut, cut + [len(runs)])]
     assert len(seg) == sum(parts), (len(seg), sum(parts))
     k = 0

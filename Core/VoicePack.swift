@@ -93,7 +93,7 @@ enum Cue: Equatable {
             let d = m >= 950 ? Int((m / 1000 * 2).rounded()) * 500 : Int(max(1, (m / 100).rounded())) * 100
             return ["\(d)\(t)", "先\(t)"]
         case let .soon(k): return Self.turn(k).map { ["直\($0)"] } ?? Self.side(k)
-        case let .then(k): return Self.turn(k).map { ["次\($0)"] } ?? Self.side(k)
+        case let .then(k): return Self.turn(k).map { ["次\($0)", "先\($0)"] } ?? Self.side(k)
         case let .lane(left): return [left ? "寄左" : "寄右"]
         case .start: return ["始"]
         case .reroute: return ["引"]

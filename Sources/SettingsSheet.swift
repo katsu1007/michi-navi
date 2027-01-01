@@ -8,7 +8,8 @@ struct SettingsSheet: View {
     @EnvironmentObject var regions: RegionStore
     @Environment(\.dismiss) private var dismiss
     @State private var asking = false
-    @State private var picking = false, packNote: String?
+    @State private var picking = false
+    @State private var packNote: String?
     @State private var voices = Voice.list()
     @Environment(\.scenePhase) private var scene
 
