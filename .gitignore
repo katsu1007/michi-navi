@@ -7,3 +7,7 @@ Payload/
 Resources/roads.bin
 Resources/map.bin
 Resources/extra/
+
+# 本人用IPAにだけ同梱
+koe.wav
+orbis.json
