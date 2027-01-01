@@ -10,6 +10,10 @@ struct VoicePack {
     let rate: Double
     private let pcm: Data            // 16bit・モノラル
     private let clips: [String: [Clip]]
+    private let memo = Memo()
+
+    /// どれをいつ言ったか（同じ言い方を続けて出さないため）
+    private final class Memo { var n = 0; var at: [Int: Int] = [:] }
 
     init?(_ file: Data) {
         let d = Data(file)
@@ -41,26 +45,33 @@ struct VoicePack {
     static let chat = "罵"
     func chatter(_ n: Int, within: Double = .infinity) -> [Float]? {
         var o: [Float] = [], k = 0
-        for p in (clips[Self.chat] ?? []).shuffled() where k < n {
+        for p in order(Self.chat) where k < n {
             let gap = k == 0 ? 0 : Int(rate * Double.random(in: 0.2...0.5))
             guard Double(o.count + gap + p.count) <= within * rate else { continue }
-            o += [Float](repeating: 0, count: gap) + read(p)
+            o += [Float](repeating: 0, count: gap) + tell(p)
             k += 1
         }
         return k > 0 ? o : nil
     }
+    /// 言ってよい順。最近言った 2/3 は後ろへ回し、残りは毎回ちがう順
+    private func order(_ k: String) -> [Clip] {
+        let all = (clips[k] ?? []).sorted { memo.at[$0.from, default: 0] < memo.at[$1.from, default: 0] }
+        let said = all.filter { memo.at[$0.from] != nil }.count, late = min(said, all.count * 2 / 3)
+        return all.dropLast(late).shuffled() + all.suffix(late)
+    }
+    private func tell(_ p: Clip) -> [Float] { memo.n += 1; memo.at[p.from] = memo.n; return read(p) }
     private func read(_ p: Clip) -> [Float] {
         (p.from..<p.from + p.count).map { Float(Int16(bitPattern: UInt16(pcm[$0 * 2]) | UInt16(pcm[$0 * 2 + 1]) << 8)) / 32768 }
     }
 
-    /// 案内の言葉（Cue）を音にする。1つでも録音が無ければ nil（いつもの声で言う）。同じ案内に録音がいくつかあれば、どれか
+    /// 案内の言葉（Cue）を音にする。1つでも録音が無ければ nil（いつもの声で言う）。同じ案内に録音がいくつかあれば、最近言っていない物
     func samples(_ cue: [Cue]) -> [Float]? {
         guard !cue.isEmpty else { return nil }
         var out: [Float] = []
         for c in cue {
-            guard let k = c.keys.first(where: has), let p = clips[k]?.randomElement() else { return nil }
+            guard let k = c.keys.first(where: has), let p = order(k).first else { return nil }
             if !out.isEmpty { out += [Float](repeating: 0, count: Int(rate * 0.25)) }
-            out += read(p)
+            out += tell(p)
         }
         return out
     }
@@ -89,10 +100,11 @@ enum Cue: Equatable {
     var keys: [String] {
         switch self {
         case let .ahead(m, k):
-            guard let t = Self.turn(k) else { return Self.side(k) }
+            // 車線を保つ案内は、近づくほど言い方を変える（遠・近・直。その録音が無ければ、いつもの「寄」）
+            guard let t = Self.turn(k) else { return Self.side(k).flatMap { [(m >= 550 ? "遠" : "近") + $0, $0] } }
             let d = m >= 950 ? Int((m / 1000 * 2).rounded()) * 500 : Int(max(1, (m / 100).rounded())) * 100
             return ["\(d)\(t)", "先\(t)"]
-        case let .soon(k): return Self.turn(k).map { ["直\($0)"] } ?? Self.side(k)
+        case let .soon(k): return Self.turn(k).map { ["直\($0)"] } ?? Self.side(k).flatMap { ["直" + $0, $0] }
         case let .then(k): return Self.turn(k).map { ["次\($0)", "先\($0)"] } ?? Self.side(k)
         case let .lane(left): return [left ? "寄左" : "寄右"]
         case .start: return ["始"]

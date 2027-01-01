@@ -285,7 +285,11 @@ do {
     ok(v?.has("直右") == false, "はみ出した録音は使わない")
     ok(VoicePack(Loud.wav([0, 0.1], rate: 24000)) == nil && VoicePack(Data([1, 2, 3])) == nil && VoicePack(wav([], 10).prefix(50)) == nil, "目次の無いファイルは断る")
     ok(Cue.ahead(1480, .right).keys.first == "1500右" && Cue.ahead(960, .left).keys.first == "1000左" && Cue.ahead(40, .left).keys.first == "100左", "距離の丸めは声の文と同じ")
-    ok(Cue.soon(.keepLeft).keys == ["寄左"] && Cue.soon(.arrive).keys.isEmpty, "左の車線を保つ案内")
+    ok(Cue.soon(.keepLeft).keys == ["直寄左", "寄左"] && Cue.soon(.arrive).keys.isEmpty && Cue.ahead(700, .keepRight).keys == ["遠寄右", "寄右"] && Cue.ahead(300, .keepRight).keys == ["近寄右", "寄右"], "車線を保つ案内は、近づくと言い方が変わる")
+    // 同じ言い方が続かない
+    let many = VoicePack(wav((0..<6).map { .init(key: "直右", from: $0 * 10, count: 5) } + [.init(key: "直左", from: 90, count: 5)], 600))
+    let run = (0..<200).compactMap { _ in many?.samples([.soon(.right)])?.first }
+    ok(run.count == 200 && (1..<200).allSatisfy { run[$0] != run[$0 - 1] } && Set(run).count == 6 && many?.samples([.soon(.left)]) != nil && many?.samples([.soon(.left)]) != nil, "同じ言い方を続けない（1つしか無ければ、それを言う）")
     // 声の文と印がいつも同じ向き・同じ数
     let turns: [(String, TurnKind)] = [("右方向です", .right), ("左方向です", .left), ("斜め右方向です", .slightRight), ("斜め左方向です", .slightLeft)]
     var n = 0, same = true
