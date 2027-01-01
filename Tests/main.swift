@@ -266,6 +266,8 @@ do {
         book.remove(book.all(base).last!); ok(book.own.count == 1 && book.own[0].heading == 90, "足した物を消す")
         book.remove(base[0]); ok(book.all(base).count == list.count && !book.all(base).contains(base[0]), "初めからある物も消せる")
         book.bringBack(); ok(book.all(base).contains(base[0]), "消した物を元に戻す")
+        let typed = SpeedCamera.read(Data("[[35.1,136.9,90,1,80],[35.2,136.8,-1,0,0],[1]]".utf8))
+        ok(typed.count == 2 && typed[0].heading == 90 && typed[0].high == true && typed[1].heading == nil && SpeedCamera.read(Data("x".utf8)).isEmpty, "手元で足す一覧を読む")
         let gates = TollGate.read(try! Data(contentsOf: URL(fileURLWithPath: "Resources/tolls.json")))
         ok(gates.count > 150 && gates.contains { $0.name == "一宮IC" } && !gates.contains { $0.name.isEmpty }, "料金所 \(gates.count)")
         var loose = 0

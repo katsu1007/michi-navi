@@ -34,6 +34,14 @@ struct SpeedCamera: Codable, Equatable {
     }
 }
 
+extension SpeedCamera {
+    /// 手元で足した一覧（orbis.json。[緯度, 経度, 進む向き(-1＝不明), 高速なら1・下の道なら0, 制限]）
+    static func read(_ d: Data) -> [SpeedCamera] {
+        guard let a = try? JSONDecoder().decode([[Double]].self, from: d) else { return [] }
+        return a.filter { $0.count == 5 }.map { SpeedCamera(lat: $0[0], lon: $0[1], limit: Int($0[4]), heading: $0[2] < 0 ? nil : $0[2], high: $0[3] == 1) }
+    }
+}
+
 /// 足した物と消した物の控え
 struct CameraBook: Codable, Equatable {
     private(set) var own: [SpeedCamera] = []

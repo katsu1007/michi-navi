@@ -11,6 +11,8 @@ final class CameraModel: ObservableObject {
     @Published var picked: SpeedCamera?
     let tolls: [TollGate]
     private var data: [SpeedCamera] = []
+    /// 配るファイルには入れない。自分の iPhone に入れる物にだけ、手元で足す
+    private let more = Bundle.main.url(forResource: "orbis", withExtension: "json").flatMap { try? Data(contentsOf: $0) }.map(SpeedCamera.read) ?? []
     private var ticket = 0
     var changed: (() -> Void)?
 
@@ -20,7 +22,7 @@ final class CameraModel: ObservableObject {
         refresh()
     }
 
-    func load(_ r: Roads?) { data = r.map { r in r.cameras.map { $0.placed(on: r) } } ?? []; refresh() }
+    func load(_ r: Roads?) { data = r.map { r in (r.cameras + more).map { $0.placed(on: r) } } ?? more; refresh() }
 
     func add(_ c: SpeedCamera) -> Bool {
         guard book.add(c, data) else { return false }
