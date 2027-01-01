@@ -5,7 +5,23 @@
 final class Voice: NSObject {
     private let synth = AVSpeechSynthesizer()
     private let prefs: Prefs
-    private var queue: [(text: String, cue: [Cue])] = []
+    private var queue: [(text: String, cue: [Cue], corner: Double?)] = []
+    private var playingCorner: Double?
+    private var directUtterance: AVSpeechUtterance?
+
+    /// 次の角の案内に替わったら前の角の録音を取り消す。警報は残す。
+    func synchronize(_ update: GuidanceTracker.Update?) {
+        func expired(_ corner: Double?) -> Bool {
+            update?.invalidatesVoice(at: corner) ?? (corner != nil)
+        }
+        queue.removeAll { expired($0.corner) }
+        if expired(playingCorner) {
+            let retained = queue
+            stop()
+            queue = retained
+            next()
+        }
+    }
     private var pack: VoicePack?
     private(set) var busy = false
     /// 今の1文の番号。止めた後に遅れて届いた物を捨てる
@@ -109,18 +125,19 @@ final class Voice: NSObject {
     /// 今の音が録音の声か（大きくするやり方が違う）
     private var taped = false
 
-    func say(_ s: String, _ cue: [Cue] = []) {
+    func say(_ s: String, _ cue: [Cue] = [], corner: Double? = nil) {
         guard prefs.voice else { return }
         if chatting { stop() }
         #if DEBUG
         DebugLog.add(s)
         #endif
-        queue.append((s, cue))
+        queue.append((s, cue, corner))
         if !busy { next() }
     }
 
     func stop() {
         turn += 1
+        playingCorner = nil
         queue = []
         busy = false
         direct = false
@@ -158,8 +175,10 @@ final class Voice: NSObject {
     }
 
     private func next() {
+        playingCorner = nil
         guard !queue.isEmpty else { busy = false; release(); return }
-        let (s, cue) = queue.removeFirst()
+        let (s, cue, corner) = queue.removeFirst()
+        playingCorner = corner
         busy = true
         turn += 1
         samples = []
@@ -226,7 +245,9 @@ final class Voice: NSObject {
         direct = true
         prefs.plainVoice = true
         synth.stopSpeaking(at: .immediate)
-        synth.speak(utterance(s))
+        let utterance = self.utterance(s)
+        directUtterance = utterance
+        synth.speak(utterance)
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
             if let self, self.turn == t, self.direct { self.done() }
         }
@@ -264,6 +285,6 @@ extension Voice: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
         DispatchQueue.main.async { if self.player === p { self.done() } }
     }
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        DispatchQueue.main.async { if self.direct { self.done() } }
+        DispatchQueue.main.async { if self.direct, self.directUtterance === u { self.done() } }
     }
 }

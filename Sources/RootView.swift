@@ -305,13 +305,11 @@ private struct GuideCard: View {
         VStack(alignment: .leading, spacing: 0) {
             if let g = nav.guide {
                 HStack(alignment: .center, spacing: 14) {
-                    if g.showJunction, let plan = nav.route?.plan,
-                       let diagram = JunctionDiagram(plan: plan, corner: g.next.along, useMap: nav.online && !nav.offlineMap,
-                                                     roads: nav.roads, current: g.snapped) {
-                        diagram
+                    if g.showJunction, let plan = nav.route?.plan {
+                        JunctionDiagram(plan: plan, update: g, roads: nav.roads, lanes: nav.lanes)
                             .id(g.next.along)
                             .id(nav.route?.id)
-                            .frame(width: 128, height: 90)
+                            .frame(width: 150, height: 90)
                             .accessibilityHidden(true)
                     } else {
                         Image(systemName: g.next.kind.icon).font(.system(size: 38, weight: .bold)).frame(width: 52)

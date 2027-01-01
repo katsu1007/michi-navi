@@ -390,21 +390,45 @@ do {
     ])
     let tracker = GuidanceTracker(plan: plan)
     let corner = plan.maneuvers[0].along
-    var sawAdvance = false, sawFirst = false, sawExit = false
-    for along in stride(from: 0.0, through: corner + 25, by: 2) {
-        let update = tracker.update(plan.point(along)!, course: plan.bearing(along), speed: 8, accuracy: 5)!
-        let distance = corner - along
-        if (290...300).contains(distance) {
-            sawAdvance = !update.showJunction && update.next.kind == .right
+    let speed = 50.0 / 3.6
+    let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/roads.bin"))
+    let branches = data.flatMap { Roads($0) }.map {
+        JunctionScene.branches(plan: plan, corner: corner, roads: $0)
+    } ?? []
+    let export = ProcessInfo.processInfo.environment["JUNCTION_FRAMES"]
+    for distance in [300.0, 98, 97, 55, 33, 30, 10, 1, 0, -2, -8, -22] {
+        let along = corner - distance
+        let update = tracker.update(plan.point(along)!, course: plan.bearing(along), speed: speed, accuracy: 5)!
+        let visible = distance <= 97 && distance >= -2
+        ok(update.showJunction == visible, "50km/h 右折まで \(distance)m")
+        if distance == 97 {
+            ok(update.invalidatesVoice(at: corner) && !update.invalidatesVoice(at: nil), "古い予告だけを取り消し警報を残す")
+
+            ok(update.cue.first?.keys.contains("直右") == true, "小窓と同時に直右の録音を要求")
         }
-        if (36...56).contains(distance) {
-            sawFirst = update.showJunction && update.next.along == corner
+        if distance == -8 { ok(update.invalidatesVoice(at: corner), "通過後の録音待ちを破棄") }
+        if distance == 55 && data != nil {
+            ok(!update.invalidatesVoice(at: corner), "同じ角の直前案内を維持")
+            ok(branches.contains { $0.first == points[13] }, "32m手前の脇道がある")
         }
-        if distance < -10 {
-            sawExit = !update.showJunction && update.next.kind == .arrive
+        guard visible else { continue }
+        let scene = JunctionScene(plan: plan, update: update, branches: branches, lanes: nil)!
+        ok(scene.faces.last!.points.allSatisfy { (0...360).contains($0.x) && (0...210).contains($0.y) },
+           "現在地が画面内")
+        if let export {
+            func write(_ name: String, _ frame: JunctionScene) {
+                let bytes = try! JSONEncoder().encode(frame.faces)
+                try! bytes.write(to: URL(fileURLWithPath: export + "/" + name + ".json"))
+            }
+            write(String(Int(distance)), scene)
+            if distance == 30 {
+                let lanes = RoadGuide.Lanes(at: corner, lanes: [["through"],["right"]],
+                                           good: [false,true], kind: .right)
+                write("demo", JunctionScene(plan: plan, update: update, branches: branches, lanes: lanes,
+                     signs: [.init(x: 92, text: "北方面 ↑"), .init(x: 264, text: "東方面 →")])!)
+            }
         }
     }
-    ok(sawAdvance && sawFirst && sawExit, "近接した右折：300m・1本目前・通過後")
 }
 
 if bad > 0 { print("失敗 \(bad)"); exit(1) }

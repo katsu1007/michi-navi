@@ -189,9 +189,10 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             if checkGuess { checkGuess = false; DebugLog.add("本当の位置 \(Int(u.along))m") }
             #endif
             guide = u
+            voice.synchronize(u)
             if let s = u.snapped, u.offset < 25 { p.lat = s.lat; p.lon = s.lon; p.heading = u.bearing }
             arrival = Date().addingTimeInterval(rest(u.along) * pace)
-            if let s = u.speech { voice.say(s, u.cue) } else { chatter(u.quiet, v) }
+            if let s = u.speech { voice.say(s, u.cue, corner: u.arrived ? nil : u.next.along) } else { chatter(u.quiet, v) }
             if u.arrived {
                 puck = p
                 finish(say: "目的地付近に着きました。")
@@ -236,8 +237,9 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             #endif
         }
         guide = u
+        voice.synchronize(u)
         arrival = Date().addingTimeInterval(rest(u.along) * pace)
-        if let w = u.speech { voice.say(w, u.cue) } else { chatter(u.quiet, coastSpeed) }
+        if let w = u.speech { voice.say(w, u.cue, corner: u.next.along) } else { chatter(u.quiet, coastSpeed) }
         onRoute(u, coastSpeed)
         puck = Puck(lat: p.lat, lon: p.lon, heading: b)
     }
@@ -465,6 +467,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func use(_ r: RouteChoice) {
         current = r
         tracker = GuidanceTracker(plan: r.plan)
+        voice.synchronize(nil)
         guide = nil
         pace = r.time / max(1, r.plan.length)
         arrival = Date().addingTimeInterval(r.time)
@@ -531,6 +534,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         guessing = false
         tracker = nil
         current = nil
+        voice.synchronize(nil)
         guide = nil
         arrival = nil
         UIApplication.shared.isIdleTimerDisabled = false

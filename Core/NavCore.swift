@@ -162,6 +162,11 @@ final class GuidanceTracker {
         var cue: [Cue] = []
         /// 次の案内を言い始めるまでの m（ひとりごとを言ってよいかを決める）
         var quiet = 0.0
+        /// 交差点を過ぎた時と直前の案内が来た時に古い順番待ちを破棄する。
+        func invalidatesVoice(at corner: Double?) -> Bool {
+            guard let corner else { return false }
+            return snapped == nil || corner != next.along || (showJunction && speech != nil)
+        }
         var showJunction = false
         var offRoute = false
         var arrived = false
@@ -199,7 +204,16 @@ final class GuidanceTracker {
         }
         if on, speed > 4, let c = course, angleGap(c, hit.bearing) > 120 { wrongCount += 1 } else { wrongCount = 0 }
 
-        let idx = plan.maneuvers.firstIndex { $0.along > along + 2 } ?? plan.maneuvers.count - 1
+        // 旋回中は、出口側に進んだことを確認するまで同じ角を表示・発声する。
+        let idx = plan.maneuvers.indices.first { i in
+            let turn = plan.maneuvers[i]
+            switch turn.kind {
+            case .left, .right, .slightLeft, .slightRight:
+                let gap = i + 1 < plan.maneuvers.count ? plan.maneuvers[i + 1].along - turn.along : 0
+                return along < turn.along + min(4, gap / 2)
+            default: return turn.along > along + 2
+            }
+        } ?? plan.maneuvers.count - 1
         let next = plan.maneuvers[idx]
         let after = idx + 1 < plan.maneuvers.count ? plan.maneuvers[idx + 1] : nil
         let d = max(0, next.along - along)
