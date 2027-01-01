@@ -21,16 +21,28 @@ jobs:
           curl -fsSL --retry 3 -o x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
           unzip -q x.zip -d xg
           ./xg/xcodegen/bin/xcodegen generate
+      - name: 案内中の昼夜・縦横の撮影と操作試験
+        run: sh tools/shots.sh junction
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junction-shots-17
+          path: shots/*.png
+          if-no-files-found: error
+          retention-days: 1
       - name: iPhone用の試作をビルド
         run: |
           xcodebuild -project MichiNavi.xcodeproj -target MichiNavi -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build -quiet
           mkdir Payload
           cp -R build/Release-iphoneos/MichiNavi.app Payload/
           test -z "$(find Payload -iname '*.wav' -o -iname 'orbis.json')"
-          zip -qr MichiNavi-16-preview.ipa Payload
+          test "$(plutil -extract CFBundleVersion raw Payload/MichiNavi.app/Info.plist)" = 17
+          zip -qr MichiNavi-17-preview.ipa Payload
+          unzip -tq MichiNavi-17-preview.ipa
+          shasum -a 256 MichiNavi-17-preview.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: junction-preview-16
-          path: MichiNavi-16-preview.ipa
+          name: junction-preview-17
+          path: MichiNavi-17-preview.ipa
           retention-days: 1
           compression-level: 0
