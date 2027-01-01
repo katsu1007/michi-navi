@@ -91,6 +91,7 @@ final class CameraAnnotation: NSObject, MKAnnotation {
     var coordinate: CLLocationCoordinate2D { camera.at.coordinate }
     init(_ c: SpeedCamera) { camera = c }
     static let image = badge("camera.fill", UIColor(red: 0.86, green: 0.16, blue: 0.12, alpha: 1), 30)
+    static let old = badge("camera.fill", UIColor(white: 0.55, alpha: 1), 24)
 }
 final class TollAnnotation: NSObject, MKAnnotation {
     let gate: TollGate
@@ -273,7 +274,7 @@ struct MapView: UIViewRepresentable {
                 camPins = want.map(CameraAnnotation.init)
                 camFans = want.compactMap { c in
                     // 走ってくる車の方を向く
-                    guard let h = c.heading else { return nil }
+                    guard let h = c.heading, c.maybe != true else { return nil }
                     let o = MKMapPoint(c.at.coordinate), k = MKMapPointsPerMeterAtLatitude(c.lat) * 70
                     let arc = stride(from: -24.0, through: 24, by: 6).map { d -> MKMapPoint in
                         let a = (h + 180 + d) * .pi / 180
@@ -612,9 +613,9 @@ struct MapView: UIViewRepresentable {
             if let c = a as? CameraAnnotation {
                 let v = m.dequeueReusableAnnotationView(withIdentifier: "camera") ?? MKAnnotationView(annotation: a, reuseIdentifier: "camera")
                 v.annotation = a
-                v.image = CameraAnnotation.image
+                v.image = c.camera.maybe == true ? CameraAnnotation.old : CameraAnnotation.image
                 v.displayPriority = .required
-                v.accessibilityLabel = c.camera.own ? "自分で足したオービス" : "オービス"
+                v.accessibilityLabel = c.camera.maybe == true ? "昔の情報のオービス" : c.camera.own ? "自分で足したオービス" : "オービス"
                 return v
             }
             if let t = a as? TollAnnotation {

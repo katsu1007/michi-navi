@@ -88,6 +88,9 @@ if [ "$1" = orbis ]; then
   export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d2-jibun; sleep 12; shot d2-jibun2
   export SIMCTL_CHILD_DEMO_OWN=1 SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,600; run; sleep 13; shot d2-jibun3
   export SIMCTL_CHILD_DEMO_AT=35.2715,136.8300,5000; run; sleep 13; shot d3-ryokin
+  # 手元で足す一覧の確かめ（作り物の2か所。赤と灰色）
+  A="$(xcrun simctl get_app_container $ID $B app)"; echo '[[35.2262,136.9620,90,0,60],[35.2236,136.9655,-1,0,0,1]]' > "$A/orbis.json"
+  export SIMCTL_CHILD_DEMO_AT=35.2248,136.9636,900; run; sleep 13; shot d5-haiiro; rm -f "$A/orbis.json"
   hear() { echo "記録 $1 $(grep オービス "$D/said.txt" | grep -vcE "^. (音 |音にできず)")"; rm -f "$D/said.txt"; }
   xcrun simctl location $ID set 35.224688,136.95676; rm -f "$D/said.txt"; run; sleep 10
   xcrun simctl location $ID start --speed=22 --interval=1 35.224688,136.95676 35.224687,136.957879 35.224718,136.96075 35.224755,136.963333 35.22478,136.964528 35.224789,136.965716; sleep 24; shot d4-ue; sleep 16; hear "上を東へ（1が正しい）"

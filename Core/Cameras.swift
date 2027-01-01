@@ -12,6 +12,8 @@ struct SpeedCamera: Codable, Equatable {
     /// 高速道路（自動車専用の道）に付いているか。高架の下の道で鳴らさないため
     var high: Bool?
     var own = false
+    /// 昔の情報だけで、今あるか分からない物。地図に灰色で出すだけで、声や画面では知らせない
+    var maybe: Bool?
 
     var at: GeoPoint { GeoPoint(lat: lat, lon: lon) }
 
@@ -35,10 +37,10 @@ struct SpeedCamera: Codable, Equatable {
 }
 
 extension SpeedCamera {
-    /// 手元で足した一覧（orbis.json。[緯度, 経度, 進む向き(-1＝不明), 高速なら1・下の道なら0, 制限]）
+    /// 手元で足した一覧（orbis.json。[緯度, 経度, 進む向き(-1＝不明), 高速なら1・下の道なら0, 制限, 昔の情報だけなら1（無くてもよい）]）
     static func read(_ d: Data) -> [SpeedCamera] {
         guard let a = try? JSONDecoder().decode([[Double]].self, from: d) else { return [] }
-        return a.filter { $0.count == 5 }.map { SpeedCamera(lat: $0[0], lon: $0[1], limit: Int($0[4]), heading: $0[2] < 0 ? nil : $0[2], high: $0[3] == 1) }
+        return a.filter { $0.count == 5 || $0.count == 6 }.map { SpeedCamera(lat: $0[0], lon: $0[1], limit: Int($0[4]), heading: $0[2] < 0 ? nil : $0[2], high: $0[3] == 1, maybe: $0.count == 6 && $0[5] == 1 ? true : nil) }
     }
 }
 
@@ -62,6 +64,16 @@ struct CameraBook: Codable, Equatable {
     /// 今使う物ぜんぶ
     func all(_ data: [SpeedCamera]) -> [SpeedCamera] {
         (data + Self.known).filter { c in !gone.contains { $0.at.distance(to: c.at) < 1 } } + own
+    }
+    /// 手元の一覧と重なる物は、手元の方を使う
+    static func merged(_ data: [SpeedCamera], _ more: [SpeedCamera]) -> [SpeedCamera] {
+        data.filter { c in !more.contains { same($0, c) } } + more
+    }
+    /// 今もあると分かった物を、声でも知らせるようにする
+    mutating func trust(_ c: SpeedCamera, _ data: [SpeedCamera]) {
+        remove(c)
+        var c = c; c.maybe = nil
+        _ = add(c, data)
     }
     /// 足す。同じ所にもうあれば false
     mutating func add(_ c: SpeedCamera, _ data: [SpeedCamera]) -> Bool {
