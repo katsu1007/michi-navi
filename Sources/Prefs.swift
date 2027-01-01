@@ -9,6 +9,12 @@ final class Prefs: ObservableObject {
     @AppStorage("voiceRate") var voiceRate = 1.0
     /// 声を何倍まで持ち上げるか
     @AppStorage("voiceBoost") var voiceBoost = 2.8
+    /// 読み込んだ録音の声の名前（空＝無い）と、それを使うか
+    @AppStorage("packName") var packName = ""
+    @AppStorage("usePack") var usePack = false
+    /// 録音に「ひとりごと」があるか。あれば、平均で何秒おきに言うか（0＝言わない）
+    @AppStorage("packChat") var packChat = false
+    @AppStorage("chatEvery") var chatEvery = 240.0
     /// 選んだ声を大きくできず、iPhone のそのままの声で話した
     @Published var plainVoice = false
     /// 話している間だけ、音楽を小さくする

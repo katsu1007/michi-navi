@@ -158,6 +158,8 @@ final class GuidanceTracker {
         var toNext: Double
         var remaining: Double
         var speech: String?
+        /// speech と同じ中身を、録音の声で言うための印
+        var cue: [Cue] = []
         var offRoute = false
         var arrived = false
     }
@@ -207,6 +209,7 @@ final class GuidanceTracker {
             done = true
             u.arrived = true
             u.speech = "目的地付近です。お疲れさまでした。"
+            u.cue = [.arrived]
             return u
         }
         if offCount >= 3 || wrongCount >= 4 {
@@ -215,37 +218,37 @@ final class GuidanceTracker {
             u.offRoute = true
             return u
         }
-        if on { u.speech = speech(idx, d, speed) }
+        if on, let (s, c) = speech(idx, d, speed) { u.speech = s; u.cue = c }
         return u
     }
 
-    private func speech(_ i: Int, _ d: Double, _ speed: Double) -> String? {
+    private func speech(_ i: Int, _ d: Double, _ speed: Double) -> (String, [Cue])? {
         let m = plan.maneuvers[i]
         let soon = max(60, speed * 7)
         let spent = stages[i] ?? .infinity
         if m.kind == .arrive {
             guard d <= 300, spent > 300 else { return nil }
             stages[i] = 300
-            return d > 150 ? "\(NavText.spoken(d))先、\(m.text)。" : nil
+            return d > 150 ? ("\(NavText.spoken(d))先、\(m.text)。", [.near]) : nil
         }
         if d <= soon {
             guard spent > 0 else { return nil }
             stages[i] = 0
-            var s = "まもなく、\(NavText.phrase(m))。"
+            var s = "まもなく、\(NavText.phrase(m))。", c: [Cue] = [.soon(m.kind)]
             if i + 1 < plan.maneuvers.count {
                 let n = plan.maneuvers[i + 1]
-                if n.kind != .arrive, n.along - m.along < 200 { s += "その先、\(NavText.phrase(n))。" }
+                if n.kind != .arrive, n.along - m.along < 200 { s += "その先、\(NavText.phrase(n))。"; c.append(.then(n.kind)) }
             }
-            return s
+            return (s, c)
         }
         let marks: [Double] = speed > 19.4 ? [2000, 1000, 500] : [700, 300]
         guard let mark = marks.last(where: { d <= $0 }), mark < spent else { return nil }
         stages[i] = mark
         // 曲がってすぐ次の角が近い時は、中途半端な所で言わず次の段まで待つ
         guard d > mark * 0.6 else { return nil }
-        var s = "\(NavText.spoken(d))先、\(NavText.phrase(m))。"
+        var s = "\(NavText.spoken(d))先、\(NavText.phrase(m))。", c: [Cue] = [.ahead(d, m.kind)]
         // 「右車線を走行して」の案内には、もう入っている
-        if mark == 300 || mark == 1000, m.kind != .keepLeft, m.kind != .keepRight, let side = sides.first(where: { $0.at == m.along }) { s += "\(side.left ? "左" : "右")側の車線を走ってください。" }
-        return s
+        if mark == 300 || mark == 1000, m.kind != .keepLeft, m.kind != .keepRight, let side = sides.first(where: { $0.at == m.along }) { s += "\(side.left ? "左" : "右")側の車線を走ってください。"; c.append(.lane(left: side.left)) }
+        return (s, c)
     }
 }

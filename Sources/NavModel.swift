@@ -190,7 +190,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             guide = u
             if let s = u.snapped, u.offset < 25 { p.lat = s.lat; p.lon = s.lon; p.heading = u.bearing }
             arrival = Date().addingTimeInterval(rest(u.along) * pace)
-            if let s = u.speech { voice.say(s) }
+            if let s = u.speech { voice.say(s, u.cue) } else { chatter(u.toNext, v) }
             if u.arrived {
                 puck = p
                 finish(say: "目的地付近に着きました。")
@@ -206,6 +206,12 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             onRoad(GeoPoint(l.coordinate), course, v)
         }
         puck = p
+    }
+
+    private var chatClock = ChatterClock()
+    private func chatter(_ toNext: Double, _ speed: Double) {
+        let on = prefs.voice && prefs.usePack && prefs.packChat
+        if chatClock.due(now: Date().timeIntervalSinceReferenceDate, every: on ? prefs.chatEvery : 0, toNext: toNext, speed: max(0, speed)) { voice.chatter(.random(in: 2...4)) }
     }
 
     /// 行き先までの秒の目安（道ごとの速さ。道のデータが重なるまでは距離のまま）
@@ -230,7 +236,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         guide = u
         arrival = Date().addingTimeInterval(rest(u.along) * pace)
-        if let w = u.speech { voice.say(w) }
+        if let w = u.speech { voice.say(w, u.cue) } else { chatter(u.toNext, coastSpeed) }
         onRoute(u, coastSpeed)
         puck = Puck(lat: p.lat, lon: p.lon, heading: b)
     }
@@ -265,7 +271,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func warn(_ d: Double?, _ at: GeoPoint?, _ fast: Bool) {
         guard prefs.camera, let d, let at, d < (fast ? 1000 : 500) else { cameraAhead = nil; return }
         cameraAhead = d
-        if memo.tell(at, now: Date().timeIntervalSinceReferenceDate) { voice.say("\(NavText.spoken(d))先に、オービスの情報があります。") }
+        if memo.tell(at, now: Date().timeIntervalSinceReferenceDate) { voice.say("\(NavText.spoken(d))先に、オービスの情報があります。", [.camera]) }
     }
 
     #if DEBUG
@@ -398,7 +404,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.showsBackgroundLocationIndicator = true
         weatherThere = nil
         weatherAt = .distantPast
-        voice.say("案内を始めます。実際の交通ルールに従って走ってください。")
+        voice.say("案内を始めます。実際の交通ルールに従って走ってください。", [.start])
         #if DEBUG
         startedAt = Date()
         #endif
@@ -447,7 +453,11 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         follow = true
     }
 
-    func tryVoice() { voice.stop(); voice.say("300メートル先、右方向です。") }
+    func tryVoice() { voice.stop(); voice.say("300メートル先、右方向です。", [.ahead(300, .right)]) }
+    /// 録音の声のファイルを読み込む。使えたら、その名前
+    func loadVoice(_ u: URL) -> String? { voice.load(u) }
+    func tryChatter() { voice.stop(); voice.chatter(6) }
+    func dropVoice() { voice.stop(); voice.drop() }
     func hush() { if !prefs.voice { voice.stop() } }
 
     private var weatherAt = Date.distantPast
@@ -514,7 +524,7 @@ final class NavModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             if quiet { return }
             notice = nil
             // 引き直しが続く時に、何度も同じ事を言わない
-            if Date().timeIntervalSince(saidReroute) > 30 { voice.say("ルートを引き直しました。") }
+            if Date().timeIntervalSince(saidReroute) > 30 { voice.say("ルートを引き直しました。", [.reroute]) }
             saidReroute = Date()
         }
     }

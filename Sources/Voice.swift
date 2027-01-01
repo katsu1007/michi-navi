@@ -5,7 +5,8 @@
 final class Voice: NSObject {
     private let synth = AVSpeechSynthesizer()
     private let prefs: Prefs
-    private var queue: [String] = []
+    private var queue: [(text: String, cue: [Cue])] = []
+    private var pack: VoicePack?
     private var busy = false
     /// 今の1文の番号。止めた後に遅れて届いた物を捨てる
     private var turn = 0
@@ -21,6 +22,10 @@ final class Voice: NSObject {
         for v in Self.list() { DebugLog.add("声 \(Self.name(v)) \(v.identifier)") }
         #endif
         synth.delegate = self
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DEMO_PACK"] != nil { demoPack() }
+        #endif
+        if let d = try? Data(contentsOf: Self.packFile), let v = VoicePack(d) { pack = v; p.packName = v.name; p.packChat = v.has(VoicePack.chat) } else { p.packName = ""; p.packChat = false }
         // 電話などで止められたら、途中の声は捨てる（古い案内を後から言わない）
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
@@ -36,12 +41,69 @@ final class Voice: NSObject {
     }
     private var warmed = Date.distantPast
 
-    func say(_ s: String) {
+    #if DEBUG
+    /// 画面の試験用。本物の録音は公開の置き場所に入れないので、ピーという音で同じ形のファイルを作って読み込む
+    private func demoPack() {
+        let t = ["左", "右", "斜左", "斜右", "U", "直進"]
+        let keys = ["300", "500", "1000", "先", "直", "次"].flatMap { a in t.map { a + $0 } } + ["寄左", "寄右", "始", "引", "オ", "近", "着", VoicePack.chat, VoicePack.chat, VoicePack.chat]
+        let n = 24000
+        var d = Loud.wav((0..<n * keys.count).map { 0.3 * sin(Float($0 % n) * 0.15) }, rate: 24000)
+        guard var j = try? JSONEncoder().encode(VoicePack.Index(name: "試しの声", clips: keys.enumerated().map { .init(key: $1, from: $0 * n, count: n) })) else { return }
+        if j.count % 2 == 1 { j.append(32) }
+        d.append(contentsOf: Array("koe ".utf8)); withUnsafeBytes(of: UInt32(j.count).littleEndian) { d.append(contentsOf: $0) }; d.append(j)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("demo.wav")
+        try? d.write(to: u)
+        DebugLog.add("読み込み \(load(u) ?? "失敗")")
+    }
+    #endif
+
+    // MARK: 録音の声
+
+    private static var packFile: URL {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appendingPathComponent("koe.wav")
+    }
+    func load(_ u: URL) -> String? {
+        let open = u.startAccessingSecurityScopedResource()
+        defer { if open { u.stopAccessingSecurityScopedResource() } }
+        guard let d = try? Data(contentsOf: u), let v = VoicePack(d), (try? d.write(to: Self.packFile, options: .atomic)) != nil else { return nil }
+        pack = v
+        prefs.packName = v.name
+        prefs.packChat = v.has(VoicePack.chat)
+        prefs.usePack = true
+        return v.name
+    }
+    func drop() {
+        try? FileManager.default.removeItem(at: Self.packFile)
+        pack = nil
+        prefs.packName = ""
+        prefs.packChat = false
+        prefs.usePack = false
+    }
+
+    /// 案内の合間のひとりごと。案内が来たら、途中でもやめる
+    func chatter(_ n: Int) {
+        guard prefs.voice, prefs.usePack, !busy, let p = pack, let x = p.chatter(n) else { return }
+        #if DEBUG
+        DebugLog.add("ひとりごと \(n)")
+        #endif
+        busy = true
+        chatting = true
+        turn += 1
+        samples = x
+        rate = p.rate
+        play("", turn)
+    }
+    private var chatting = false
+
+    func say(_ s: String, _ cue: [Cue] = []) {
         guard prefs.voice else { return }
+        if chatting { stop() }
         #if DEBUG
         DebugLog.add(s)
         #endif
-        queue.append(s)
+        queue.append((s, cue))
         if !busy { next() }
     }
 
@@ -50,6 +112,7 @@ final class Voice: NSObject {
         queue = []
         busy = false
         direct = false
+        chatting = false
         player?.stop(); player = nil
         synth.stopSpeaking(at: .immediate)
         release()
@@ -84,11 +147,20 @@ final class Voice: NSObject {
 
     private func next() {
         guard !queue.isEmpty else { busy = false; release(); return }
-        let s = queue.removeFirst()
+        let (s, cue) = queue.removeFirst()
         busy = true
         turn += 1
         samples = []
         let t = turn
+        if prefs.usePack, let p = pack, let x = p.samples(cue) {
+            #if DEBUG
+            DebugLog.add("録音の声 \(cue.flatMap(\.keys).first ?? "")")
+            #endif
+            samples = x
+            rate = p.rate
+            play(s, t)
+            return
+        }
         synth.write(utterance(s)) { [weak self] b in
             guard let b = b as? AVAudioPCMBuffer else { return }
             let x = Voice.floats(b), r = b.format.sampleRate
@@ -136,6 +208,7 @@ final class Voice: NSObject {
         #if DEBUG
         DebugLog.add("音にできず、そのまま話す：\(s)")
         #endif
+        if chatting { done(); return }
         direct = true
         prefs.plainVoice = true
         synth.stopSpeaking(at: .immediate)
@@ -150,6 +223,7 @@ final class Voice: NSObject {
         samples = []
         player = nil
         direct = false
+        chatting = false
         next()
     }
 

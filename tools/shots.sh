@@ -94,7 +94,13 @@ if [ "$1" = area ]; then
  own; bugs; taps; grep ルートの枠 "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" | sed 's/^/記録 /' || true; sed 's/^/記録 絵の時間 /' "$(xcrun simctl get_app_container $ID $B data)/Documents/tiles.txt" | tail -60 || true; ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "落ちた記録なし"; exit 0
 fi
 if [ "$1" = koe ]; then
+  # 録音の声（試しの音）で案内し、合間のひとりごとも言うか
+  D="$(xcrun simctl get_app_container $ID $B data)/Documents"
+  X="-chatEvery 12"; export SIMCTL_CHILD_DEMO_PACK=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; X=""; unset SIMCTL_CHILD_DEMO_PACK; sleep 23; drive; sleep 90; shot v2-annai
+  sed 's/^/記録 録音 /' "$D/said.txt" | grep -v "録音 . 声 " || true; rm -f "$D/said.txt"
+  xcrun simctl location $ID set 35.2510,136.8130
   export SIMCTL_CHILD_DEMO_SET=1; run; sleep 12; shot v1-settei
+  ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "記録 落ちた記録なし"
   grep "声 " "$(xcrun simctl get_app_container $ID $B data)/Documents/said.txt" | sed 's/^/記録 /'
   say -v "?" | grep ja_JP | sed 's/^/記録 Mac /'; exit 0
 fi

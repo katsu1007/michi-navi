@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsSheet: View {
     @EnvironmentObject var prefs: Prefs
@@ -7,6 +8,7 @@ struct SettingsSheet: View {
     @EnvironmentObject var regions: RegionStore
     @Environment(\.dismiss) private var dismiss
     @State private var asking = false
+    @State private var picking = false, packNote: String?
     @State private var voices = Voice.list()
     @Environment(\.scenePhase) private var scene
 
@@ -32,6 +34,11 @@ struct SettingsSheet: View {
                 }
                 Section {
                     Toggle("声で案内する", isOn: $prefs.voice)
+                    if !prefs.packName.isEmpty {
+                        Picker("話し方", selection: $prefs.usePack) {
+                            Text("ふつう").tag(false); Text(prefs.packName).tag(true)
+                        }
+                    }
                     Picker("声", selection: $prefs.voiceId) {
                         Text("自動").tag("")
                         ForEach(voices, id: \.identifier) { v in Text(Voice.name(v)).tag(v.identifier) }
@@ -44,6 +51,17 @@ struct SettingsSheet: View {
                     }
                     Toggle("話す間は音楽を小さくする", isOn: $prefs.duck)
                     Button("声を試す") { nav.tryVoice() }.disabled(!prefs.voice)
+                    if prefs.usePack, prefs.packChat {
+                        Picker("走行中のひとりごと", selection: $prefs.chatEvery) {
+                            Text("なし").tag(0.0); Text("ときどき").tag(240.0); Text("しょっちゅう").tag(60.0)
+                        }
+                        Button("ひとりごとを聞く") { nav.tryChatter() }.disabled(!prefs.voice)
+                    }
+                    Button(prefs.packName.isEmpty ? "録音した声を読み込む" : "録音した声を入れ替える") { picking = true }
+                    if !prefs.packName.isEmpty {
+                        Button("録音した声を消す", role: .destructive) { nav.dropVoice(); packNote = nil }
+                    }
+                    if let n = packNote { Text(n).font(.footnote).foregroundStyle(.secondary) }
                     if prefs.plainVoice {
                         Text("この声は、アプリで大きくできませんでした。「声」で、ほかの声を選んでください。").font(.footnote).foregroundStyle(.orange)
                     }
@@ -109,6 +127,10 @@ struct SettingsSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } } }
         }
         .preferredColorScheme(prefs.scheme)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .audio]) { r in
+            guard case let .success(u) = r else { return }
+            packNote = nav.loadVoice(u).map { "「\($0)」を読み込みました。録音に無い案内は、ふつうの声で話します。" } ?? "このファイルは使えませんでした。みちナビ用の声のファイルを選んでください。"
+        }
         // 設定アプリで声を入れて戻って来た時
         .onChange(of: scene) { _, s in if s == .active { voices = Voice.list() } }
     }

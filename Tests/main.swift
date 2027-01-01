@@ -250,5 +250,60 @@ do {
         ok(all.inside(south: 35.42, west: 136.8, north: 35.44, east: 136.82).count > 200 && one.inside(south: 35.44, west: 136.8, north: 35.46, east: 136.82).isEmpty, "箱の外の道")
     } else { print("岐阜・三重のデータが無いので、つなぐテストは飛ばした") }
 }
+// 録音の声
+do {
+    func wav(_ clips: [VoicePack.Clip], _ n: Int) -> Data {
+        var d = Loud.wav((0..<n).map { Float($0) / 1000 }, rate: 24000)
+        var j = try! JSONEncoder().encode(VoicePack.Index(name: "試し", clips: clips)); if j.count % 2 == 1 { j.append(32) }
+        d.append(contentsOf: Array("koe ".utf8)); withUnsafeBytes(of: UInt32(j.count).littleEndian) { d.append(contentsOf: $0) }; d.append(j)
+        return d
+    }
+    let v = VoicePack(wav([.init(key: "300右", from: 100, count: 50), .init(key: "先左", from: 200, count: 20), .init(key: "寄左", from: 300, count: 10), .init(key: "直右", from: 990, count: 50)], 1000))
+    ok(v?.name == "試し" && v?.rate == 24000, "録音の声を読む")
+    let a = v?.samples([.ahead(310, .right)]) ?? []
+    ok(a.count == 50 && abs(a[0] - 0.1) < 0.001, "距離と向きの合う録音 \(a.count)")
+    ok(v?.samples([.ahead(300, .left)])?.count == 20, "距離の合う録音が無ければ、距離の無い物")
+    ok(v?.samples([.ahead(300, .right), .lane(left: true)])?.count == 50 + 6000 + 10, "2つ続ける時は間を空ける")
+    ok(v?.samples([.ahead(300, .right), .then(.right)]) == nil && v?.samples([]) == nil, "1つでも無ければ、いつもの声")
+    ok(v?.has("直右") == false, "はみ出した録音は使わない")
+    ok(VoicePack(Loud.wav([0, 0.1], rate: 24000)) == nil && VoicePack(Data([1, 2, 3])) == nil && VoicePack(wav([], 10).prefix(50)) == nil, "目次の無いファイルは断る")
+    ok(Cue.ahead(1480, .right).keys.first == "1500右" && Cue.ahead(960, .left).keys.first == "1000左" && Cue.ahead(40, .left).keys.first == "100左", "距離の丸めは声の文と同じ")
+    ok(Cue.soon(.keepLeft).keys == ["寄左"] && Cue.soon(.arrive).keys.isEmpty, "左の車線を保つ案内")
+    // 声の文と印がいつも同じ向き・同じ数
+    let turns: [(String, TurnKind)] = [("右方向です", .right), ("左方向です", .left), ("斜め右方向です", .slightRight), ("斜め左方向です", .slightLeft)]
+    var n = 0, same = true
+    for (i, t) in turns.enumerated() {
+        let o = GeoPoint(lat: 35, lon: 137), c = GeoPoint(lat: 35.01, lon: 137), e = GeoPoint(lat: 35.01, lon: i % 2 == 0 ? 137.01 : 136.99)
+        let g = GuidanceTracker(plan: RoutePlan(steps: [RouteStepIn(points: [o, c], text: t.0), RouteStepIn(points: [c, e], text: "目的地です")]))
+        for k in 0..<110 {
+            guard let u = g.update(GeoPoint(lat: 35 + Double(k) * 0.0001, lon: 137), course: 0, speed: 11, accuracy: 5), let s = u.speech else { continue }
+            n += 1
+            let w = u.cue.first.map { c -> Bool in if case let .ahead(_, k) = c { return k == t.1 && s.contains("先") }; if case let .soon(k) = c { return k == t.1 && s.contains("まもなく") }; return c == .near } ?? false
+            same = same && w
+        }
+    }
+    ok(same && n >= 8, "声の文と録音の印が合う \(n)")
+    let w = VoicePack(wav((0..<5).map { .init(key: VoicePack.chat, from: $0 * 100, count: 100) }, 600))
+    let t = (0..<20).map { _ in w?.chatter(3) ?? [] }
+    ok(t.allSatisfy { $0.count >= 300 + 9600 && $0.count <= 300 + 24000 } && Set(t.map { $0[0] }).count > 1, "ひとりごとは毎回ちがう組み合わせ")
+    ok(v?.chatter(3) == nil && w?.chatter(9).map { $0.count > 500 } == true, "ひとりごとの録音が無い・足りない時")
+    // 走りながら、ひとりごとの15秒以内に案内が始まらない
+    var hit = 0, chats = 0
+    for v in [8.0, 14, 18, 25] {
+        let o = GeoPoint(lat: 35, lon: 137), c = GeoPoint(lat: 35.06, lon: 137), e = GeoPoint(lat: 35.06, lon: 137.02)
+        for s in 0..<40 {
+            let g = GuidanceTracker(plan: RoutePlan(steps: [RouteStepIn(points: [o, c], text: "右方向です"), RouteStepIn(points: [c, e], text: "目的地です")]))
+            var k = ChatterClock(), last = -100.0, x = 0.0, now = 0.0
+            while x < 6600 {
+                if let u = g.update(GeoPoint(lat: 35 + x / 111_195, lon: 137), course: 0, speed: v, accuracy: 5) {
+                    if u.speech != nil { if now - last < 14 { hit += 1 } }
+                    else if k.due(now: now, every: 25 + Double(s), toNext: u.toNext, speed: v) { last = now; chats += 1 }
+                }
+                x += v; now += 1
+            }
+        }
+    }
+    ok(hit == 0 && chats > 200, "ひとりごとと案内がぶつからない \(hit)/\(chats)")
+}
 if bad > 0 { print("失敗 \(bad)"); exit(1) }
 print("全部OK")
