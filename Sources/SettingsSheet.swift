@@ -59,6 +59,11 @@ struct SettingsSheet: View {
                         Button("ひとりごとを聞く") { nav.tryChatter() }.disabled(!prefs.voice)
                     }
                     Button(prefs.packName.isEmpty ? "録音した声を読み込む" : "録音した声を入れ替える") { picking = true }
+                    HStack {
+                        Text("コピーした声を入れる")
+                        Spacer()
+                        PasteButton(supportedContentTypes: [.wav]) { paste($0) }.labelStyle(.titleOnly)
+                    }
                     if prefs.packOwn {
                         Button("録音した声を消す", role: .destructive) { nav.dropVoice(); packNote = nil }
                     }
@@ -130,10 +135,26 @@ struct SettingsSheet: View {
         .preferredColorScheme(prefs.scheme)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .audio]) { r in
             guard case let .success(u) = r else { return }
-            packNote = nav.loadVoice(u).map { "「\($0)」を読み込みました。録音に無い案内は、ふつうの声で話します。" } ?? "このファイルは使えませんでした。みちナビ用の声のファイルを選んでください。"
+            take(u)
         }
         // 設定アプリで声を入れて戻って来た時
         .onChange(of: scene) { _, s in if s == .active { voices = Voice.list() } }
+    }
+    private func take(_ u: URL) {
+        packNote = nav.loadVoice(u).map { "「\($0)」を読み込みました。録音に無い案内は、ふつうの声で話します。" } ?? "このファイルは使えませんでした。みちナビ用の声のファイルを選んでください。"
+    }
+    /// 「ファイル」でコピーした声を受け取る（ファイルを選ぶ画面で選べない時のため）
+    private func paste(_ p: [NSItemProvider]) {
+        let type = UTType.wav.identifier
+        guard let p = p.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else { packNote = "コピーした声のファイルがありません。「ファイル」で声のファイルを長押しして「コピー」を選んでから、もう一度押してください。"; return }
+        p.loadFileRepresentation(forTypeIdentifier: type) { u, _ in
+            // 渡されたファイルは、この後すぐ消えるので写しておく
+            let t = FileManager.default.temporaryDirectory.appendingPathComponent("haru-\(UUID().uuidString).wav")
+            let ok = u.map { (try? FileManager.default.copyItem(at: $0, to: t)) != nil } ?? false
+            DispatchQueue.main.async {
+                if ok { take(t); try? FileManager.default.removeItem(at: t) } else { packNote = "コピーした声を受け取れませんでした。" }
+            }
+        }
     }
     private func info(_ k: String) -> String { Bundle.main.object(forInfoDictionaryKey: k) as? String ?? "-" }
 }

@@ -22,6 +22,31 @@ enum Loud {
         return out
     }
 
+    /// 録音の声（もともと大きくて、怒鳴っている）を大きくする。up は波の形をつぶすので、怒鳴り声だと割れて聞こえる。
+    /// こちらは音量のつまみだけを、ゆっくり動かす。波の形は変えない
+    static func clean(_ x: [Float], rate: Double, boost: Float) -> [Float] {
+        guard rate > 0, let top = x.map(abs).max(), top > 0.0001 else { return x }
+        let roof: Float = 0.9, lift: Float = boost <= 1 ? 1 : boost > 4 ? 2.6 : 1.8
+        // 鳴らす時は、音の点と点の間も作り直される。そこの山の方が高いことがあるので（24000Hz の録音で 1.3倍 になった）、先に計算しておく
+        let tap = (0..<12).map { j -> Float in let d = Float(j) + 0.5; return sin(.pi * d) / (.pi * d) * pow(cos(.pi * d / 25), 2) }
+        let high = x.indices.map { i -> Float in
+            var v: Float = 0
+            for j in 0..<12 { v += tap[j] * ((i - j >= 0 ? x[i - j] : 0) + (i + 1 + j < x.count ? x[i + 1 + j] : 0)) }
+            return max(abs(x[i]), abs(v))
+        }
+        // 1ミリ秒ごとの山の高さから、そこで上げてよい量を決める
+        let h = max(1, Int(rate / 1000)), n = (x.count + h - 1) / h
+        let most = (0..<n).map { k in min(lift, roof / max(0.0001, high[(k * h)..<min(x.count, (k + 1) * h)].max() ?? 0)) }
+        // 前後12ミリ秒の一番低い所に合わせてから、ならす（急に動かすと、それも割れて聞こえる）
+        let r = 12
+        let low = (0..<n).map { k in most[max(0, k - r)...min(n - 1, k + r)].min()! }
+        let g = (0..<n).map { k -> Float in let w = low[max(0, k - r)...min(n - 1, k + r)]; return w.reduce(0, +) / Float(w.count) }
+        return x.indices.map { i in
+            let t = Float(i) / Float(h) - 0.5, k = max(0, min(n - 1, Int(t.rounded(.down)))), m = min(n - 1, k + 1), f = max(0, min(1, t - Float(k)))
+            return max(-roof, min(roof, x[i] * (g[k] * (1 - f) + g[m] * f)))
+        }
+    }
+
     /// 150Hz より下を削り、3kHz のまわりを 6dB 持ち上げる
     private static func clear(_ x: [Float], _ rate: Double) -> [Float] {
         func run(_ x: [Double], _ b: (Double, Double, Double), _ a: (Double, Double, Double)) -> [Double] {

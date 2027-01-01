@@ -85,6 +85,23 @@ do {
     let top = y.map { abs($0) }, cut = top.filter { $0 >= 0.979 }.count
     ok(top.max()! <= 0.98 && cut < y.count / 200, "声が割れない \(cut)")
     ok(Loud.up(x, rate: r, boost: 1) == x && Loud.up([], rate: r, boost: 3).isEmpty && Loud.up([0, 0], rate: r, boost: 3) == [0, 0], "ふつう・空・無音はそのまま")
+    // 録音の声：波の形をつぶさない（決まった高さの音に、ほかの高さの音が混ざらない）
+    let tone = (0..<24000).map { (i: Int) -> Float in
+        let t = Double(i) * 2 * Double.pi / 24000, v = 0.45 + 0.45 * sin(t * 3)
+        return Float(sin(t * 440) * v)
+    }
+    func dirt(_ z: [Float]) -> Double {
+        // 440Hz の3倍・5倍の高さにある音の割合
+        func at(_ f: Double) -> Double {
+            var a = 0.0, b = 0.0
+            for (i, v) in z.enumerated() { let w = Double(i) * 2 * Double.pi * f / 24000; a += Double(v) * cos(w); b += Double(v) * sin(w) }
+            return (a * a + b * b).squareRoot()
+        }
+        return (at(1320) + at(2200)) / at(440)
+    }
+    let c1 = Loud.clean(tone, rate: 24000, boost: 2.8), c2 = Loud.clean(tone, rate: 24000, boost: 5), u1 = Loud.up(tone, rate: 24000, boost: 2.8)
+    ok(dirt(c1) < 0.01 && dirt(c2) < 0.01 && dirt(u1) > 0.03, "録音の声は割れない \(dirt(u1)) → \(dirt(c1))・\(dirt(c2))")
+    ok(Loud.rms(c1) > Loud.rms(tone) * 1.1 && Loud.rms(c2) > Loud.rms(c1) && c2.map(abs).max()! <= 0.9001 && Loud.clean([], rate: 24000, boost: 5).isEmpty, "録音の声も大きくなる \(Loud.rms(tone)) → \(Loud.rms(c1))・\(Loud.rms(c2))")
     ok(Loud.wav(y, rate: r).count == 44 + y.count * 2, "鳴らせる形")
 }
 

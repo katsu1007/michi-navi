@@ -101,10 +101,13 @@ final class Voice: NSObject {
         chatting = true
         turn += 1
         samples = x
+        taped = true
         rate = p.rate
         play("", turn)
     }
     private var chatting = false
+    /// 今の音が録音の声か（大きくするやり方が違う）
+    private var taped = false
 
     func say(_ s: String, _ cue: [Cue] = []) {
         guard prefs.voice else { return }
@@ -160,12 +163,14 @@ final class Voice: NSObject {
         busy = true
         turn += 1
         samples = []
+        taped = false
         let t = turn
         if prefs.usePack, let p = pack, let x = p.samples(cue) {
             #if DEBUG
             DebugLog.add("録音の声 \(cue.flatMap(\.keys).first ?? "")")
             #endif
             samples = x
+            taped = true
             rate = p.rate
             play(s, t)
             return
@@ -195,7 +200,7 @@ final class Voice: NSObject {
         try? a.setCategory(.playback, mode: .default, options: prefs.duck ? [.duckOthers] : [.mixWithOthers])
         try? a.setActive(true)
         if !samples.isEmpty {
-            let loud = Loud.up(samples, rate: rate, boost: Float(prefs.voiceBoost))
+            let b = Float(prefs.voiceBoost), loud = taped ? Loud.clean(samples, rate: rate, boost: b) : Loud.up(samples, rate: rate, boost: b)
             #if DEBUG
             DebugLog.add(String(format: "音 \(s.prefix(8)) %.1f秒 %.3f→%.3f", Double(samples.count) / rate, Loud.rms(samples), Loud.rms(loud)))
             #endif
