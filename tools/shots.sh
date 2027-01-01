@@ -98,6 +98,9 @@ if [ "$1" = koe ]; then
   D="$(xcrun simctl get_app_container $ID $B data)/Documents"
   X="-chatEvery 12"; export SIMCTL_CHILD_DEMO_PACK=1 SIMCTL_CHILD_DEMO_TO=35.1709,136.8815 SIMCTL_CHILD_DEMO_GO=1; run; X=""; unset SIMCTL_CHILD_DEMO_PACK; sleep 23; drive; sleep 90; shot v2-annai
   sed 's/^/記録 録音 /' "$D/said.txt" | grep -v "録音 . 声 " || true; rm -f "$D/said.txt"
+  # 声を最初から入れた形（IPA に手で足した時）でも使えるか
+  cp "$D/../tmp/demo.wav" "$(xcrun simctl get_app_container $ID $B app)/koe.wav"; rm -f "$D/../Library/Application Support/koe.wav"; xcrun simctl spawn $ID defaults delete $B || true
+  export SIMCTL_CHILD_DEMO_SET=1; run; sleep 8; grep 使える録音 "$D/said.txt" | sed 's/^/記録 入れた形 /'; shot v3-ireta; rm -f "$D/said.txt"
   xcrun simctl location $ID set 35.2510,136.8130
   export SIMCTL_CHILD_DEMO_SET=1; run; sleep 12; shot v1-settei
   ls ~/Library/Logs/DiagnosticReports/ | grep -i michi || echo "記録 落ちた記録なし"

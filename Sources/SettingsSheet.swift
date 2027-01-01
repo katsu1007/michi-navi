@@ -59,7 +59,7 @@ struct SettingsSheet: View {
                         Button("ひとりごとを聞く") { nav.tryChatter() }.disabled(!prefs.voice)
                     }
                     Button(prefs.packName.isEmpty ? "録音した声を読み込む" : "録音した声を入れ替える") { picking = true }
-                    if !prefs.packName.isEmpty {
+                    if prefs.packOwn {
                         Button("録音した声を消す", role: .destructive) { nav.dropVoice(); packNote = nil }
                     }
                     if let n = packNote { Text(n).font(.footnote).foregroundStyle(.secondary) }

@@ -11,6 +11,8 @@ final class Prefs: ObservableObject {
     @AppStorage("voiceBoost") var voiceBoost = 2.8
     /// 読み込んだ録音の声の名前（空＝無い）と、それを使うか
     @AppStorage("packName") var packName = ""
+    @AppStorage("packOwn") var packOwn = false
+    @AppStorage("packMet") var packMet = false
     @AppStorage("usePack") var usePack = false
     /// 録音に「ひとりごと」があるか。あれば、平均で何秒おきに言うか（0＝言わない）
     @AppStorage("packChat") var packChat = false

@@ -25,7 +25,7 @@ final class Voice: NSObject {
         #if DEBUG
         if ProcessInfo.processInfo.environment["DEMO_PACK"] != nil { demoPack() }
         #endif
-        if let d = try? Data(contentsOf: Self.packFile), let v = VoicePack(d) { pack = v; p.packName = v.name; p.packChat = v.has(VoicePack.chat) } else { p.packName = ""; p.packChat = false }
+        open()
         // 電話などで止められたら、途中の声は捨てる（古い案内を後から言わない）
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
@@ -64,22 +64,31 @@ final class Voice: NSObject {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d.appendingPathComponent("koe.wav")
     }
+    /// 読み込んだ声。無ければ、配る時に手で入れた声（かつに直接渡す IPA だけ。公開の置き場所の物には入っていない）
+    private func open() {
+        let own = (try? Data(contentsOf: Self.packFile)).flatMap { VoicePack($0) }
+        pack = own ?? Bundle.main.url(forResource: "koe", withExtension: "wav").flatMap { try? Data(contentsOf: $0) }.flatMap { VoicePack($0) }
+        prefs.packOwn = own != nil
+        prefs.packName = pack?.name ?? ""
+        prefs.packChat = pack?.has(VoicePack.chat) ?? false
+        // 初めから入っている声は、初めの1回だけ自動で選ぶ
+        if own == nil, pack != nil, !prefs.packMet { prefs.packMet = true; prefs.usePack = true }
+        if pack == nil { prefs.usePack = false }
+        #if DEBUG
+        DebugLog.add("使える録音 \(prefs.packName) 読み込み\(prefs.packOwn) 使う\(prefs.usePack)")
+        #endif
+    }
     func load(_ u: URL) -> String? {
         let open = u.startAccessingSecurityScopedResource()
         defer { if open { u.stopAccessingSecurityScopedResource() } }
         guard let d = try? Data(contentsOf: u), let v = VoicePack(d), (try? d.write(to: Self.packFile, options: .atomic)) != nil else { return nil }
-        pack = v
-        prefs.packName = v.name
-        prefs.packChat = v.has(VoicePack.chat)
+        open()
         prefs.usePack = true
         return v.name
     }
     func drop() {
         try? FileManager.default.removeItem(at: Self.packFile)
-        pack = nil
-        prefs.packName = ""
-        prefs.packChat = false
-        prefs.usePack = false
+        open()
     }
 
     /// 案内の合間のひとりごと。案内が来たら、途中でもやめる
