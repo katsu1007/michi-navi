@@ -146,8 +146,10 @@ final class Taps: XCTestCase {
         guard stop.waitForExistence(timeout: 75) else { shot("x-start"); XCTFail("案内が始まらない"); return }
         // 稲沢駅付近から名古屋駅へ。最初の右折の35m手前で止める。
         device.location = XCUILocation(location: CLLocation(latitude: 35.25092092, longitude: 136.81415784))
-        let turn = app.staticTexts["junction.turn"]
-        XCTAssertTrue(turn.waitForExistence(timeout: 15))
+        // SwiftUI は距離と方向をまとめた親要素にも識別子を付けるため、方向の文字まで絞る。
+        let turn = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                       "junction.turn", "右方向")).firstMatch
+        guard turn.waitForExistence(timeout: 20) else { shot("x-turn"); XCTFail("右折の小窓が出ない"); return }
         XCTAssertEqual(turn.label, "右方向")
         for (orientation, name) in [(UIDeviceOrientation.portrait, portrait), (.landscapeLeft, landscape)] {
             device.orientation = orientation
