@@ -46,3 +46,29 @@ jobs:
           path: MichiNavi-17-preview.ipa
           retention-days: 1
           compression-level: 0
+
+  publish-preview-17:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[publish-preview-17]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53219018745
+          name: junction-preview-17
+      - name: 撮影・操作試験に合格した17番だけをプレリリースに掲載
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha=caafa2bf4c0fd723f0be40a119a44854dfdb6355
+          test "$(gh api "repos/$GH_REPO/actions/runs/53219018745" --jq '.head_sha + ":" + .conclusion')" = "$sha:success"
+          echo 'bfc468caaecf0eb5fd331c517ab53de42b9a738442cdfd58c851a244c028c8cc  MichiNavi-17-preview.ipa' | sha256sum -c -
+          unzip -Z1 MichiNavi-17-preview.ipa > files.txt
+          if grep -Ei '\.wav$|orbis\.json$' files.txt; then exit 1; fi
+          gh release create preview-17 MichiNavi-17-preview.ipa --target "$sha" --prerelease --latest=false --title preview-17 --notes 'みちナビ 17番（LiveContainer向け試作版）。交差点の矢印、位置ずれ時の音声案内、直進車線の表示を修正。個人用の録音・追加一覧は含みません。'
