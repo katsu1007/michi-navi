@@ -71,4 +71,6 @@ jobs:
           echo 'bfc468caaecf0eb5fd331c517ab53de42b9a738442cdfd58c851a244c028c8cc  MichiNavi-17-preview.ipa' | sha256sum -c -
           unzip -Z1 MichiNavi-17-preview.ipa > files.txt
           if grep -Ei '\.wav$|orbis\.json$' files.txt; then exit 1; fi
-          gh release create preview-17 MichiNavi-17-preview.ipa --target "$sha" --prerelease --latest=false --title preview-17 --notes 'みちナビ 17番（LiveContainer向け試作版）。交差点の矢印、位置ずれ時の音声案内、直進車線の表示を修正。個人用の録音・追加一覧は含みません。'
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/preview-17" --jq .object.sha)" = "$sha"
+          test "$(gh api "repos/$GH_REPO/releases/507053119" --jq .tag_name)" = preview-17
+          gh release upload preview-17 MichiNavi-17-preview.ipa
